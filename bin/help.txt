@@ -22,6 +22,8 @@ atct — Atomic Chat Toolkit
   backup-now [--backup-dir DIR]
                          один бэкап прямо сейчас; этой командой пользуется
                          ежедневная задача планировщика
+  updates                проверить обновления: движки (llama.cpp, atomic-engine),
+                         Atomic Chat и сама утилита — против releases на GitHub
 
 Опции:
   --data-folder PATH   использовать эту папку данных вместо найденной

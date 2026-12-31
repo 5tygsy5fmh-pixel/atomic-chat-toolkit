@@ -9,6 +9,7 @@ import { migrateToOllama } from '../src/lib/ollama.mjs'
 import { lanAddresses, probePort, readJsonSafe } from '../src/lib/util.mjs'
 import { runPhone } from '../src/lib/phone.mjs'
 import { backupMenu, runBackupNow, defaultBackupDir } from '../src/lib/backup.mjs'
+import { runUpdates } from '../src/lib/updates.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -149,4 +150,9 @@ export async function actBackup(opts) {
 export async function actBackupNow(opts) {
   const data = getData(opts)
   await runBackupNow(data, opts?.backupDir ?? defaultBackupDir(data))
+}
+
+/** Engine, app and toolkit update checks against GitHub releases. */
+export async function actUpdates(opts) {
+  await runUpdates(getData(opts))
 }

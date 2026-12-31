@@ -59,6 +59,7 @@ async function runMenu() {
     { label: 'Экспорт всего в бандл', hint: 'для другого компьютера' },
     { label: 'Импорт бандла', hint: 'восстановить перенос' },
     { label: 'Автобэкап чатов', hint: 'раз в день, хранить 7 копий' },
+    { label: 'Проверить обновления', hint: 'движки, Atomic Chat, сама утилита' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
     { label: 'Где мои данные', hint: 'пути' },
     { label: 'Помощь', hint: 'команды терминала' },
@@ -96,12 +97,15 @@ async function runMenu() {
         await actBackup(opts)
         break
       case 8:
-        await actPhone()
+        await actPhone(opts)
         break
       case 9:
-        await actWhere(opts)
+        await actUpdates(opts)
         break
       case 10:
+        await actWhere(opts)
+        break
+      case 11:
         await actHelp()
         break
       default:
@@ -152,6 +156,9 @@ async function main() {
       return
     case 'lan':
       await actLan()
+      return
+    case 'updates':
+      await actUpdates(opts)
       return
     default:
       console.log(`Неизвестная команда: ${command}. Запустите "node bin/atct.mjs" без аргументов — откроется меню.`)
