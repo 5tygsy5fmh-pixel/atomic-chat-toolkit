@@ -154,6 +154,83 @@ function transferableFiles(model) {
 }
 
 /**
+ * The computer-side journal of what is stored on the phone: a model's files live on
+ * the phone's memory, but the record — what was pushed, when, how big — stays in the
+ * computer's Atomic Chat data folder.
+ */
+function phoneLibraryPath(data) {
+  return join(data.coreDir, 'phone-library.json')
+}
+
+async function readPhoneLibrary(data) {
+  const res = await readJsonSafe(phoneLibraryPath(data))
+  const lib = res.ok && res.value && typeof res.value === 'object' && !Array.isArray(res.value) ? res.value : {}
+  lib.models = lib.models && typeof lib.models === 'object' && !Array.isArray(lib.models) ? lib.models : {}
+  return lib
+}
+
+async function savePhoneLibrary(data, lib) {
+  await mkdir(dirname(phoneLibraryPath(data)), { recursive: true })
+  await writeFile(phoneLibraryPath(data), `${JSON.stringify(lib, null, 2)}\n`)
+}
+
+/** Free space on the phone plus what is already stored there, as one overview. */
+async function memoryFlow(data) {
+  const devices = await adbDevices()
+  if (!devices.installed) {
+    console.log(ADB_SETUP.join('\n'))
+    return
+  }
+  if (devices.devices.length === 0) {
+    console.log('Телефон не виден: подключите кабелем (данным, не зарядным) и подтвердите отладку на экране телефона.')
+    return
+  }
+  console.log(`Телефон подключен: ${devices.devices.join(', ')}`)
+
+  const free = await phoneFreeBytes()
+  console.log(free !== null ? `Свободно на телефоне: ${humanSize(free)}.` : 'Свободное место определить не удалось (adb не дал прочитать df).')
+
+  const lib = await readPhoneLibrary(data)
+  const entries = Object.entries(lib.models)
+  const stored = entries.reduce((sum, [, record]) => sum + (record.bytes || 0), 0)
+  if (entries.length > 0) {
+    console.log(`Уже скачано на телефон (файлы там, запись — на компьютере): ${entries.length} шт., ${humanSize(stored)}:`)
+    for (const [id, record] of entries) {
+      console.log(`  - ${id} — ${humanSize(record.bytes)} (записано ${record.pushed_at ?? '—'})`)
+    }
+  } else {
+    console.log('На телефон ещё ничего не скачано.')
+  }
+
+  const models = await listModels(data)
+  const capacity = free === null ? null : free
+  const fitting = []
+  const tooBig = []
+  for (const model of models) {
+    if (lib.models[model.id]) continue // уже на телефоне
+    const size = transferableFiles(model).reduce((sum, f) => sum + f.size, 0)
+    if (size === 0) continue
+    if (capacity === null || size <= capacity) fitting.push([model.id, size])
+    else tooBig.push([model.id, size])
+  }
+  fitting.sort((a, b) => b[1] - a[1])
+  console.log('')
+  if (fitting.length === 0 && tooBig.length === 0) {
+    console.log('В реестре нет других моделей, которые можно было бы скачать.')
+  } else {
+    console.log('Можно скачать туда (помещается в свободное место):')
+    for (const [id, size] of fitting) console.log(`  + ${id} — ${humanSize(size)}`)
+    if (tooBig.length > 0) {
+      console.log('Не поместится сейчас:')
+      for (const [id, size] of tooBig) console.log(`  − ${id} — ${humanSize(size)}`)
+    }
+  }
+  console.log('')
+  console.log('Скачивайте из пункта «Модели: на телефон и обратно». Модель хранится в памяти телефона,')
+  console.log('а числится на компьютере; пользоваться ей можно, забрав обратно — на телефоне она сама не запустится.')
+}
+
+/**
  * Push one registry model to the phone: /sdcard/atomic-chat/<id>/…, file by file,
  * with the model.yml that lets the other end re-register it.
  */
@@ -218,6 +295,17 @@ async function pushModelToPhone(data) {
     }
   }
   console.log(`Записано на телефон: ${pushed}/${files.length} файл(ов) → ${remoteDir}`)
+  if (pushed > 0) {
+    // Числится на компьютере: файлы на телефоне, запись — в папке данных Atomic Chat.
+    const lib = await readPhoneLibrary(data)
+    lib.models[model.id] = {
+      pushed_at: new Date().toISOString(),
+      files: pushed,
+      bytes: totalBytes,
+    }
+    await savePhoneLibrary(data, lib)
+    console.log(`Запись в журнале телефона обновлена: ${model.id} — ${humanSize(totalBytes)}.`)
+  }
 }
 
 /**
@@ -304,8 +392,15 @@ async function pullModelFromPhone() {
     }
     const created = await regenerateModelYml(targetData, pseudo)
     if (created) console.log(`model.yml создан: ${join(localDir, 'model.yml')}`)
-  }
   console.log('Перезапустите Atomic Chat — модель появится в реестре.')
+
+  // Модель снова локальная — снимаем её с учёта в журнале телефона.
+  const lib = await readPhoneLibrary(targetData)
+  if (lib.models[id]) {
+    delete lib.models[id]
+    await savePhoneLibrary(targetData, lib)
+    console.log('Из журнала телефона запись убрана — модель снова полностью на компьютере.')
+  }
 }
 
 /** The models submenu of the phone section. */
@@ -576,6 +671,7 @@ export async function runPhone(data) {
   for (;;) {
     const choice = await choose('Телефон — что настроить:', [
       { label: 'Модели: на телефон и обратно', hint: 'выбор из реестра, прогресс, восстановление' },
+      { label: 'Память телефона: сколько влезет', hint: 'сколько ГБ свободно и сколько ИИ можно скачать' },
       { label: 'Телефон как диск по USB (adb)', hint: 'закинуть/забрать любые файлы, место на телефоне' },
       { label: 'Телефон как сетевой диск (Wi-Fi)', hint: 'буква диска Z: в Проводнике' },
       { label: 'ИИ на самом телефоне', hint: 'Termux + Ollama, второй сервер' },
@@ -585,12 +681,13 @@ export async function runPhone(data) {
       { label: 'Назад' },
     ])
     if (choice === 0) await modelFlow(data)
-    else if (choice === 1) await storageFlow()
-    else if (choice === 2) await networkDriveFlow()
-    else if (choice === 3) await engineFlow()
-    else if (choice === 4) await checkServerFlow()
-    else if (choice === 5) await bindNodeFlow(data)
-    else if (choice === 6) await vramFlow()
+    else if (choice === 1) await memoryFlow(data)
+    else if (choice === 2) await storageFlow()
+    else if (choice === 3) await networkDriveFlow()
+    else if (choice === 4) await engineFlow()
+    else if (choice === 5) await checkServerFlow()
+    else if (choice === 6) await bindNodeFlow(data)
+    else if (choice === 7) await vramFlow()
     else return
     console.log('')
     const again = await choose('', ['Ещё что-то по телефону', 'Назад в меню'])

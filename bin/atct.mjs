@@ -22,6 +22,8 @@ import {
   actServer,
   actLan,
   actPhone,
+  actBackup,
+  actBackupNow,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -36,6 +38,7 @@ function parseOptions(argv) {
     else if (arg === '--copy-models') opts.copyModels = true
     else if (arg === '--force') opts.force = true
     else if (arg === '--out') opts.out = argv[++i] ?? ''
+    else if (arg === '--backup-dir') opts.backupDir = argv[++i] ?? ''
     else if (arg === '--data-folder') opts.dataFolder = argv[++i] ?? ''
     else positional.push(arg)
   }
@@ -55,6 +58,7 @@ async function runMenu() {
     { label: 'Перенести всё в Ollama', hint: 'модели + чаты + ключи' },
     { label: 'Экспорт всего в бандл', hint: 'для другого компьютера' },
     { label: 'Импорт бандла', hint: 'восстановить перенос' },
+    { label: 'Автобэкап чатов', hint: 'раз в день, хранить 7 копий' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
     { label: 'Где мои данные', hint: 'пути' },
     { label: 'Помощь', hint: 'команды терминала' },
@@ -89,12 +93,15 @@ async function runMenu() {
         await actImport(opts)
         break
       case 7:
-        await actPhone()
+        await actBackup(opts)
         break
       case 8:
-        await actWhere(opts)
+        await actPhone()
         break
       case 9:
+        await actWhere(opts)
+        break
+      case 10:
         await actHelp()
         break
       default:
@@ -135,7 +142,13 @@ async function main() {
       await actServer()
       return
     case 'phone':
-      await actPhone()
+      await actPhone(opts)
+      return
+    case 'backup':
+      await actBackup(opts)
+      return
+    case 'backup-now':
+      await actBackupNow(opts)
       return
     case 'lan':
       await actLan()

@@ -8,6 +8,7 @@ import { exportBundle, importBundle, describeBundle } from '../src/lib/migrate.m
 import { migrateToOllama } from '../src/lib/ollama.mjs'
 import { lanAddresses, probePort, readJsonSafe } from '../src/lib/util.mjs'
 import { runPhone } from '../src/lib/phone.mjs'
+import { backupMenu, runBackupNow, defaultBackupDir } from '../src/lib/backup.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -137,4 +138,15 @@ export async function actLan() {
 
 export async function actPhone(opts) {
   await runPhone(getData(opts))
+}
+
+/** The auto-backup menu. */
+export async function actBackup(opts) {
+  await backupMenu(getData(opts), opts?.backupDir)
+}
+
+/** Non-interactive backup run, also used by the scheduled task. */
+export async function actBackupNow(opts) {
+  const data = getData(opts)
+  await runBackupNow(data, opts?.backupDir ?? defaultBackupDir(data))
 }

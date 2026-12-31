@@ -1,0 +1,24 @@
+name: package
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the one-click download zip
+        run: zip -qr atomic-chat-toolkit.zip . -x ".git/*"
+      - name: Replace the previous zip in the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete-asset latest atomic-chat-toolkit.zip --yes || true
+      - name: Publish to the latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest
+          body: Скачайте atomic-chat-toolkit.zip одним кликом, распакуйте и запустите `node bin/atct.mjs` (нужен Node.js 18+).
+          files: atomic-chat-toolkit.zip
