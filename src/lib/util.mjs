@@ -98,6 +98,35 @@ export function run(command, args, { cwd } = {}) {
   })
 }
 
+/**
+ * Run a subprocess with its output streaming through, so progress bars
+ * (`ollama create` prints its own with \r) show live in the terminal.
+ * Everything is still collected and returned.
+ */
+export function runLive(command, args, { cwd, onChunk } = {}) {
+  return new Promise((resolve) => {
+    let child
+    try {
+      child = spawn(command, args, { cwd, windowsHide: true, shell: false })
+    } catch (error) {
+      resolve({ code: -1, stdout: '', stderr: String(error) })
+      return
+    }
+    let stdout = ''
+    let stderr = ''
+    child.stdout?.on('data', (chunk) => {
+      stdout += chunk
+      onChunk?.(chunk, 'out')
+    })
+    child.stderr?.on('data', (chunk) => {
+      stderr += chunk
+      onChunk?.(chunk, 'err')
+    })
+    child.on('error', (error) => resolve({ code: -1, stdout, stderr: `${stderr}${String(error)}` }))
+    child.on('close', (code) => resolve({ code: code ?? -1, stdout, stderr }))
+  })
+}
+
 /** Rename a file next to itself before it is overwritten or removed. */
 export async function backupFile(path, suffix = 'corrupt') {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')

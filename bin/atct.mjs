@@ -9,6 +9,7 @@
 import { choose, clearScreen, pause } from '../src/lib/ui.mjs'
 import { resolveDataFolder, dataLayout } from '../src/lib/paths.mjs'
 import { runDoctor } from '../src/lib/doctor.mjs'
+import { runWizard } from '../src/lib/wizard.mjs'
 import {
   actHelp,
   actWhere,
@@ -47,6 +48,7 @@ const opts = parseOptions(rest)
 /** The interactive menu: every action behind one button. */
 async function runMenu() {
   const items = [
+    { label: 'Мастер: всё в один шаг', hint: 'проверка → перенос → сервер, одной кнопкой' },
     { label: 'Проверить компьютер', hint: 'диагностика Atomic Chat' },
     { label: 'Починить найденное', hint: 'безопасный ремонт с бэкапами' },
     { label: 'Сервер: поднять/проверить', hint: 'локальный бэкенд и адреса' },
@@ -65,31 +67,34 @@ async function runMenu() {
     clearScreen()
     switch (pick) {
       case 0:
+        await runWizard(opts)
+        break
+      case 1:
         await actDoctor(opts)
         await actDoctorMenu(opts)
         break
-      case 1:
+      case 2:
         await runDoctor(dataLayout(resolveDataFolder(opts?.dataFolder)), { fix: true, yes: false })
         break
-      case 2:
+      case 3:
         await actServer()
         break
-      case 3:
+      case 4:
         await actOllama(opts)
         break
-      case 4:
+      case 5:
         await actExportMenu(opts)
         break
-      case 5:
+      case 6:
         await actImport(opts)
         break
-      case 6:
+      case 7:
         await actPhone()
         break
-      case 7:
+      case 8:
         await actWhere(opts)
         break
-      case 8:
+      case 9:
         await actHelp()
         break
       default:
