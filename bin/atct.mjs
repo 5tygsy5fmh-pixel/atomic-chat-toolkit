@@ -27,6 +27,7 @@ import {
   actUpdates,
   actQuick,
   actReport,
+  actModels,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -65,6 +66,7 @@ async function runMenu() {
     { label: 'Автобэкап чатов', hint: 'раз в день, хранить 7 копий' },
     { label: 'Проверить обновления', hint: 'движки, Atomic Chat, сама утилита' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
+    { label: 'Модели: таблица и фильтры', hint: 'поиск, «только битые», удаление' },
     { label: 'Отчёт для багрепорта', hint: 'всё для issue одним файлом' },
     { label: 'Где мои данные', hint: 'пути' },
     { label: 'Помощь', hint: 'команды терминала' },
@@ -111,12 +113,15 @@ async function runMenu() {
         await actPhone(opts)
         break
       case 11:
-        await actReport(opts)
+        await actModels(opts)
         break
       case 12:
-        await actWhere(opts)
+        await actReport(opts)
         break
       case 13:
+        await actWhere(opts)
+        break
+      case 14:
         await actHelp()
         break
       default:
@@ -176,6 +181,9 @@ async function main() {
       return
     case 'report':
       await actReport(opts)
+      return
+    case 'models':
+      await actModels(opts)
       return
     default:
       console.log(`Неизвестная команда: ${command}. Запустите "node bin/atct.mjs" без аргументов — откроется меню.`)

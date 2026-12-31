@@ -12,6 +12,7 @@ import { backupMenu, runBackupNow, defaultBackupDir } from '../src/lib/backup.mj
 import { runUpdates } from '../src/lib/updates.mjs'
 import { quickMenu } from '../src/lib/quick.mjs'
 import { runReport } from '../src/lib/report.mjs'
+import { modelsTableMenu } from '../src/lib/models-table.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -167,4 +168,9 @@ export async function actQuick(opts) {
 /** The bug-report file on the Desktop. */
 export async function actReport(opts) {
   await runReport(getData(opts))
+}
+
+/** The model registry as a filterable table. */
+export async function actModels(opts) {
+  await modelsTableMenu(getData(opts))
 }
