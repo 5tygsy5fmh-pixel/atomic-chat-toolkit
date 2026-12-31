@@ -12,8 +12,12 @@
  *    that actually give the same result: more stored models, and inference on the
  *    phone itself.
  */
+import { basename, dirname, join } from 'node:path'
+import { mkdir, stat } from 'node:fs/promises'
 import { choose, askText } from './ui.mjs'
-import { lanAddresses, run } from './util.mjs'
+import { humanSize, isGguf, lanAddresses, run, runLive } from './util.mjs'
+import { listModels } from './models.mjs'
+import { regenerateModelYml } from './doctor.mjs'
 
 const PHONE_DIR = '/sdcard/atomic-chat'
 
@@ -97,6 +101,220 @@ async function storageFlow() {
     }
     return
   }
+}
+
+/** Free bytes on the phone's /sdcard, parsed from `df -k`; null when it cannot be read. */
+async function phoneFreeBytes() {
+  const res = await adbShell(['df', '-k', '/sdcard'])
+  if (res.code !== 0) return null
+  for (const line of res.stdout.split(/\r?\n/)) {
+    const columns = line.trim().split(/\s+/)
+    if (columns.length >= 4 && /^\d+$/.test(columns[1]) && /^\d+$/.test(columns[3])) {
+      // Filesystem  1K-blocks  Used  Available  Use%  Mounted on
+      return Number(columns[3]) * 1024
+    }
+  }
+  return null
+}
+
+function remotePath(id, name = '') {
+  return `${PHONE_DIR}/${id}${name ? `/${name}` : ''}`
+}
+
+/** Device shell commands take one combined string, so paths with spaces stay intact. */
+function shell(command) {
+  return run('adb', ['shell', command])
+}
+
+/** `adb push` with its own percentage output parsed into one updating progress line. */
+async function pushWithProgress(source, target, index, total) {
+  let buffer = ''
+  let lastPct = null
+  const res = await runLive('adb', ['push', source, target], {
+    onChunk: (chunk) => {
+      buffer += String(chunk)
+      const matches = [...buffer.matchAll(/\[\s*(\d+)%\]/g)]
+      if (matches.length === 0) return
+      const pct = Number(matches[matches.length - 1][1])
+      if (pct !== lastPct) {
+        lastPct = pct
+        process.stdout.write(`\r  файл ${index}/${total} — ${String(pct).padStart(3)}%  ${basename(source).slice(0, 44).padEnd(44)}`)
+      }
+    },
+  })
+  process.stdout.write('\n')
+  return res
+}
+
+/** Real files to move for a model: everything but `.part`/`.tmp` stubs and `.url` pointers. */
+function transferableFiles(model) {
+  return model.files.filter((f) => !f.pointer && !f.partial && f.size > 0)
+}
+
+/**
+ * Push one registry model to the phone: /sdcard/atomic-chat/<id>/…, file by file,
+ * with the model.yml that lets the other end re-register it.
+ */
+async function pushModelToPhone(data) {
+  const devices = await adbDevices()
+  if (!devices.installed) {
+    console.log(ADB_SETUP.join('\n'))
+    return
+  }
+  if (devices.devices.length === 0) {
+    console.log('Телефон не виден: подключите кабелем и подтвердите отладку на экране телефона.')
+    return
+  }
+
+  const models = await listModels(data)
+  if (models.length === 0) {
+    console.log('В реестре Atomic Chat нет ни одной модели.')
+    return
+  }
+  const options = models.map((m) => {
+    const total = transferableFiles(m).reduce((sum, f) => sum + f.size, 0)
+    return { label: m.id, hint: `${m.kind}, ${humanSize(total)}` }
+  })
+  const pick = await choose('Какую модель закачать на телефон:', options)
+  if (pick < 0) return
+  const model = models[pick]
+
+  const files = transferableFiles(model)
+  const totalBytes = files.reduce((sum, f) => sum + f.size, 0)
+  console.log(`Файлов: ${files.length}, всего ${await humanSize(totalBytes)}.`)
+
+  const free = await phoneFreeBytes()
+  if (free !== null) {
+    console.log(`Свободно на телефоне: ${await humanSize(free)}.`)
+    const oversized = files.filter((f) => f.size > free)
+    if (oversized.length > 0) {
+      for (const f of oversized) {
+        console.log(`[ВНИМАНИЕ] ${f.name} (${await humanSize(f.size)}) больше свободного места на телефоне — adb его не запишет.`)
+      }
+    }
+    if (totalBytes > free) {
+      const go = await choose('Модели не хватает места на телефоне. Всё равно начать (часть файлов не запишется)?', ['Начать', 'Отмена'])
+      if (go !== 0) return
+    }
+  } else {
+    console.log('Размер /sdcard определить не удалось — adb сам сообщит, если места не хватит.')
+  }
+
+  const remoteDir = remotePath(model.id)
+  await shell(`mkdir -p "${remoteDir}"`)
+  let pushed = 0
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i]
+    const target = remotePath(model.id, file.name)
+    const parent = target.slice(0, target.lastIndexOf('/'))
+    await shell(`mkdir -p "${parent}"`)
+    const res = await pushWithProgress(file.path, target, i + 1, files.length)
+    if (res.code === 0) {
+      pushed += 1
+    } else {
+      console.log(`[ОШИБКА] ${file.name}: ${res.stderr.trim().split('\n')[0].slice(0, 160)}`)
+    }
+  }
+  console.log(`Записано на телефон: ${pushed}/${files.length} файл(ов) → ${remoteDir}`)
+}
+
+/**
+ * Pull a model back from the phone into a data folder's registry:
+ * /sdcard/atomic-chat/<id>/… → <data>/llamacpp/models/<id>/…, and a model.yml
+ * is generated when the copy on the phone does not carry one.
+ */
+async function pullModelFromPhone() {
+  const devices = await adbDevices()
+  if (!devices.installed) {
+    console.log(ADB_SETUP.join('\n'))
+    return
+  }
+  if (devices.devices.length === 0) {
+    console.log('Телефон не виден: подключите кабелем и подтвердите отладку на экране телефона.')
+    return
+  }
+
+  const listing = await shell(`find "${PHONE_DIR}" -maxdepth 4 -type f -name model.yml`)
+  const ids = (listing.stdout || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/\r$/, ''))
+    .filter((line) => line.startsWith(PHONE_DIR))
+    .map((line) => line.slice(PHONE_DIR.length + 1).replace(/\/model\.yml$/, ''))
+    .filter(Boolean)
+  if (ids.length === 0) {
+    console.log('На телефоне в /sdcard/atomic-chat нет ни одной модели (ищу по model.yml).')
+    return
+  }
+  const pick = await choose('Какую модель забрать с телефона:', ids)
+  if (pick < 0) return
+  const id = ids[pick]
+
+  const { resolveDataFolder, dataLayout } = await import('./paths.mjs')
+  const defaultRoot = resolveDataFolder()
+  const targetRoot = await askText('В какую папку данных восстановить реестр', defaultRoot)
+  const targetData = dataLayout(targetRoot)
+  const localDir = join(targetData.modelsDir, ...id.split('/'))
+  await mkdir(localDir, { recursive: true })
+
+  const files = await shell(`find "${remotePath(id)}" -type f`)
+  const remoteFiles = (files.stdout || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/\r$/, ''))
+    .filter((line) => line.startsWith(remotePath(id)))
+  if (remoteFiles.length === 0) {
+    console.log('На телефоне в этой модели нет ни одного файла.')
+    return
+  }
+
+  let pulled = 0
+  for (const remote of remoteFiles) {
+    const rel = remote.slice(remotePath(id).length + 1).split('\\').join('/')
+    const localPath = join(localDir, ...rel.split('/'))
+    await mkdir(dirname(localPath), { recursive: true })
+    const res = await run('adb', ['pull', remote, localPath])
+    if (res.code === 0) pulled += 1
+    else console.log(`[ОШИБКА] ${rel}: ${res.stderr.trim().split('\n')[0].slice(0, 160)}`)
+  }
+  console.log(`Забрано с телефона: ${pulled}/${remoteFiles.length} файл(ов) → ${localDir}`)
+
+  // Registry restore: without a model.yml the file is just a file, not a model.
+  let hasYml = false
+  try {
+    hasYml = (await stat(join(localDir, 'model.yml'))).isFile()
+  } catch {
+    hasYml = false
+  }
+  if (!hasYml) {
+    console.log('model.yml на телефоне нет — создаю минимальный, чтобы Atomic Chat увидел модель.')
+    const pseudo = { id, dir: localDir, keys: {}, declaredFiles: [], files: [] }
+    for (const remote of remoteFiles) {
+      const rel = remote.slice(remotePath(id).length + 1).split('\\').join('/')
+      const localPath = join(localDir, ...rel.split('/'))
+      let size = 0
+      try {
+        size = (await stat(localPath)).size
+      } catch {
+        size = 0
+      }
+      const file = { name: rel, path: localPath, size }
+      if (rel.toLowerCase().endsWith('.gguf')) file.gguf = await isGguf(localPath)
+      pseudo.files.push(file)
+    }
+    const created = await regenerateModelYml(targetData, pseudo)
+    if (created) console.log(`model.yml создан: ${join(localDir, 'model.yml')}`)
+  }
+  console.log('Перезапустите Atomic Chat — модель появится в реестре.')
+}
+
+/** The models submenu of the phone section. */
+async function modelFlow(data) {
+  const choice = await choose('Модели между компьютером и телефоном:', [
+    'Модель из реестра → на телефон',
+    'Модель с телефона → в реестр Atomic Chat',
+    'Назад',
+  ])
+  if (choice === 0) await pushModelToPhone(data)
+  else if (choice === 1) await pullModelFromPhone()
 }
 
 /** Map the phone as a Windows drive letter via an SMB/WebDAV server app on the phone. */
@@ -197,21 +415,23 @@ async function vramFlow() {
 }
 
 /** The phone submenu, called from the main menu and from `atct phone`. */
-export async function runPhone() {
+export async function runPhone(data) {
   for (;;) {
     const choice = await choose('Телефон — что настроить:', [
-      { label: 'Телефон как диск по USB (adb)', hint: 'закинуть/забрать модели, место на телефоне' },
+      { label: 'Модели: на телефон и обратно', hint: 'выбор из реестра, прогресс, восстановление' },
+      { label: 'Телефон как диск по USB (adb)', hint: 'закинуть/забрать любые файлы, место на телефоне' },
       { label: 'Телефон как сетевой диск (Wi-Fi)', hint: 'буква диска Z: в Проводнике' },
       { label: 'ИИ на самом телефоне', hint: 'Termux + Ollama, второй сервер' },
       { label: 'Проверить ИИ-сервер телефона', hint: 'пинг и список моделей' },
       { label: 'Можно ли добавить VRAM/RAM?', hint: 'честный ответ' },
       { label: 'Назад' },
     ])
-    if (choice === 0) await storageFlow()
-    else if (choice === 1) await networkDriveFlow()
-    else if (choice === 2) await engineFlow()
-    else if (choice === 3) await checkServerFlow()
-    else if (choice === 4) await vramFlow()
+    if (choice === 0) await modelFlow(data)
+    else if (choice === 1) await storageFlow()
+    else if (choice === 2) await networkDriveFlow()
+    else if (choice === 3) await engineFlow()
+    else if (choice === 4) await checkServerFlow()
+    else if (choice === 5) await vramFlow()
     else return
     console.log('')
     const again = await choose('', ['Ещё что-то по телефону', 'Назад в меню'])

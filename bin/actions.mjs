@@ -135,6 +135,6 @@ export async function actLan() {
   }
 }
 
-export async function actPhone() {
-  await runPhone()
+export async function actPhone(opts) {
+  await runPhone(getData(opts))
 }

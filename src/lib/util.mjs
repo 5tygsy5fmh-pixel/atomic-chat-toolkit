@@ -14,7 +14,7 @@ export async function readJsonSafe(path) {
   }
 }
 
-export async function humanSize(bytes) {
+export function humanSize(bytes) {
   if (bytes === 0) return '0 B'
   if (!bytes || Number.isNaN(bytes)) return '—'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
