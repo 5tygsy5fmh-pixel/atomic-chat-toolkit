@@ -1,0 +1,20 @@
+{
+  "name": "atomic-chat-toolkit",
+  "version": "0.1.0",
+  "description": "Doctor, repair and migration toolkit for Atomic Chat: diagnose and fix common errors, and move local models, chats and API keys between providers (Atomic Chat, Ollama).",
+  "type": "module",
+  "bin": {
+    "atct": "bin/atct.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "license": "MIT",
+  "keywords": [
+    "atomic-chat",
+    "ollama",
+    "llama.cpp",
+    "local-llm",
+    "migration"
+  ]
+}

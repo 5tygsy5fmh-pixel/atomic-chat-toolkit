@@ -1,0 +1,4 @@
+node_modules/
+atomic-chat-export*/
+*.log
+.DS_Store
