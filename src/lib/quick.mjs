@@ -11,7 +11,7 @@ import { homedir } from 'node:os'
 import { choose, askText, pause } from './ui.mjs'
 import { runDoctor } from './doctor.mjs'
 import { probePort, readJsonSafe, run, lanAddresses } from './util.mjs'
-import { migrateToOllama } from './ollama.mjs'
+import { migrateToOllama, importFromOllama } from './ollama.mjs'
 import { exportBundle } from './migrate.mjs'
 import { modelFlow, bindNodeFlow } from './phone.mjs'
 
@@ -141,6 +141,7 @@ async function endpointInfo(data) {
 async function transferMenu(data) {
   const choice = await choose('Куда перенести данные (модели, чаты, ключи):', [
     { label: '→ Ollama на этом компьютере', hint: 'GGUF-модели через ollama create' },
+    { label: '← Из Ollama в этот Atomic Chat', hint: 'обратно: блобы Ollama в реестр' },
     { label: '→ Другой Atomic Chat / другой компьютер', hint: 'бандл: чаты + модели + ключи' },
     { label: '→ Android-телефон по кабелю', hint: 'модели в /sdcard/atomic-chat' },
     { label: '→ Телефон/компьютер по Wi-Fi как узел', hint: 'вписать endpoint в Atomic Chat' },
@@ -154,6 +155,11 @@ async function transferMenu(data) {
     return
   }
   if (choice === 1) {
+    await importFromOllama(data)
+    await pause()
+    return
+  }
+  if (choice === 2) {
     const out = await askText('Куда сохранить бандл', join(process.cwd(), `atomic-chat-export-${new Date().toISOString().slice(0, 10)}`))
     const manifest = await exportBundle(data, out, { copyModels: false })
     console.log(`Готово: ${manifest.counts.chats} чат(ов), ${manifest.counts.models} модель(ей), ключи — в providers.json.`)
@@ -161,17 +167,17 @@ async function transferMenu(data) {
     await pause()
     return
   }
-  if (choice === 2) {
+  if (choice === 3) {
     await modelFlow(data)
     await pause()
     return
   }
-  if (choice === 3) {
+  if (choice === 4) {
     await bindNodeFlow(data)
     await pause()
     return
   }
-  if (choice === 4) {
+  if (choice === 5) {
     const out = await askText('Куда сохранить бандл для передачи', join(homedir(), 'Desktop', `atomic-chat-export-${new Date().toISOString().slice(0, 10)}`))
     const manifest = await exportBundle(data, out, { copyModels: false })
     console.log(`Бандл готов: ${out} (${manifest.counts.chats} чат(ов), ключи в providers.json).`)

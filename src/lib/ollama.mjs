@@ -8,12 +8,14 @@
  * `registerModelsInOllama` is the model half alone; the wizard calls it after doing
  * its own export, the `ollama` command calls it through `migrateToOllama`.
  */
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { listModels, pickGguf } from './models.mjs'
+import { regenerateModelYml } from './doctor.mjs'
 import { exportBundle } from './migrate.mjs'
-import { readJsonSafe, run, runLive } from './util.mjs'
+import { isGguf, readJsonSafe, run, runLive, walk } from './util.mjs'
 
 function safeName(id) {
   return (
@@ -165,4 +167,94 @@ export async function describeProviders(data) {
   const res = await readJsonSafe(data.credentialsFile)
   if (!res.ok) return null
   return res.value
+}
+
+/**
+ * The other direction: Ollama → Atomic Chat. Ollama keeps every model as a
+ * content-addressed blob plus a manifest
+ * (`<models>/manifests/registry.ollama.ai/library/<name>/<tag>` with layers of
+ * mediaType `application/vnd.ollama.image.model`); each blob is a plain GGUF.
+ * This copies the blobs into Atomic Chat's registry (`llamacpp/models/<name>/`)
+ * with a generated `model.yml`, so the app sees them after a restart.
+ */
+export async function importFromOllama(data, { force = false, onEvent } = {}) {
+  const say = (line) => (onEvent ? onEvent(line) : console.log(line))
+  const { homedir } = await import('node:os')
+  const roots = process.env.OLLAMA_MODELS ? [process.env.OLLAMA_MODELS] : []
+  roots.push(join(homedir(), '.ollama', 'models'))
+  const base = roots.find((root) => existsSync(join(root, 'manifests')))
+  if (!base) {
+    say('Моделей Ollama не найдено (нет папки manifests). Запустите ollama и скачайте модели командой ollama pull.')
+    return { imported: 0, skipped: 0, failed: 0 }
+  }
+
+  const found = []
+  const manifests = await walk(join(base, 'manifests'), { maxDepth: 4, skip: new Set() })
+  for (const entry of manifests) {
+    if (entry.dir) continue
+    const rel = entry.path.slice(join(base, 'manifests').length + 1).split('\\').join('/')
+    // registry.ollama.ai/library/<name>/<tag> → <name>:<tag>
+    const parts = rel.split('/')
+    if (parts[0] !== 'registry.ollama.ai' || parts[1] !== 'library') continue
+    const name = parts[2]
+    const tag = parts[3] ?? 'latest'
+    try {
+      const manifest = JSON.parse(await readFile(entry.path, 'utf8'))
+      const modelLayers = (manifest?.layers ?? []).filter(
+        (layer) => layer?.mediaType === 'application/vnd.ollama.image.model' && typeof layer.digest === 'string'
+      )
+      if (modelLayers.length === 0) continue
+      found.push({ id: `${name}:${tag}`, layers: modelLayers })
+    } catch {
+      /* unreadable manifest — skip */
+    }
+  }
+
+  if (found.length === 0) {
+    say('В Ollama нет ни одной модели с GGUF-слоем.')
+    return { imported: 0, skipped: 0, failed: 0 }
+  }
+
+  let imported = 0
+  let skipped = 0
+  let failed = 0
+  for (const model of found) {
+    if (model.layers.length > 1) {
+      skipped += 1
+      say(`[ПРОПУСК] ${model.id} — составная модель из ${model.layers.length} блобов; заберите исходный GGUF и положите в реестр Atomic Chat вручную`)
+      continue
+    }
+    const layer = model.layers[0]
+    const blob = join(base, 'blobs', layer.digest.replace(':', '-'))
+    const safeName = model.id.replace(/[^A-Za-z0-9._-]+/g, '-')
+    const targetDir = join(data.modelsDir, safeName)
+    const targetFile = join(targetDir, 'model.gguf')
+    if (existsSync(targetFile) && !force) {
+      skipped += 1
+      say(`[ПРОПУСК] ${model.id} — уже есть в реестре Atomic Chat (${safeName})`)
+      continue
+    }
+    try {
+      await mkdir(targetDir, { recursive: true })
+      say(`[ИМПОРТ] ${model.id} — копирую блоб в реестр…`)
+      await copyFile(blob, targetFile)
+      const size = (await stat(targetFile)).size
+      const pseudo = {
+        id: safeName,
+        dir: targetDir,
+        keys: {},
+        declaredFiles: [],
+        files: [{ name: 'model.gguf', path: targetFile, size, gguf: await isGguf(targetFile) }],
+      }
+      await regenerateModelYml(data, pseudo)
+      imported += 1
+      say(`[ГОТОВО]  ${model.id} → ${safeName} (model.yml создан)`)
+    } catch (error) {
+      failed += 1
+      say(`[ОШИБКА]  ${model.id}: ${error.message}`)
+    }
+  }
+
+  say(`Итог: импортировано — ${imported}, пропущено — ${skipped}, ошибок — ${failed}. Перезапустите Atomic Chat, чтобы увидеть модели.`)
+  return { imported, skipped, failed }
 }

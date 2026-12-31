@@ -10,6 +10,7 @@ import { choose, clearScreen, pause } from '../src/lib/ui.mjs'
 import { resolveDataFolder, dataLayout } from '../src/lib/paths.mjs'
 import { runDoctor } from '../src/lib/doctor.mjs'
 import { runWizard } from '../src/lib/wizard.mjs'
+import { ensureRemindSetup, maybeSilentCheck, setRemind } from '../src/lib/reminder.mjs'
 import {
   actHelp,
   actWhere,
@@ -54,6 +55,13 @@ const opts = parseOptions(rest)
 
 /** The interactive menu: every action behind one button. */
 async function runMenu() {
+  try {
+    const remindData = dataLayout(resolveDataFolder(opts?.dataFolder))
+    await ensureRemindSetup(remindData)
+    await maybeSilentCheck(remindData)
+  } catch {
+    /* the reminder must never break the menu */
+  }
   const items = [
     { label: 'Мастер: всё в один шаг', hint: 'проверка → перенос → сервер, одной кнопкой' },
     { label: 'Быстрые действия', hint: 'фикс загрузки модели · хост и ключ · перенос' },
@@ -185,6 +193,10 @@ async function main() {
     case 'models':
       await actModels(opts)
       return
+    case 'remind': {
+      await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])
+      return
+    }
     default:
       console.log(`Неизвестная команда: ${command}. Запустите "node bin/atct.mjs" без аргументов — откроется меню.`)
       process.exitCode = 1

@@ -28,7 +28,7 @@ function versionTokens(version) {
 }
 
 /** Token-wise numeric comparison; false when equal or older. */
-function isNewer(remote, local) {
+export function isNewer(remote, local) {
   const remoteTokens = versionTokens(remote)
   const localTokens = versionTokens(local)
   for (let i = 0; i < Math.max(remoteTokens.length, localTokens.length); i += 1) {
@@ -96,7 +96,7 @@ function toolkitVersion() {
   }
 }
 
-async function remoteToolkitVersion() {
+export async function remoteToolkitVersion() {
   try {
     const res = await fetch(`https://raw.githubusercontent.com/${TOOLKIT_REPO}/main/package.json`, {
       signal: AbortSignal.timeout(8000),
