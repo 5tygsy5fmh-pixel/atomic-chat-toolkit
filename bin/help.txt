@@ -1,37 +1,26 @@
 atct — Atomic Chat Toolkit
 
-  node bin/atct.mjs <command> [options]
+Запуск без аргументов открывает интерактивное меню — всё делается кнопками:
 
-Commands:
+  node bin/atct.mjs            меню (стрелки/цифры + Enter)
+  node bin/atct.mjs phone      раздел «Телефон» сразу
 
-  where
-        Show the located Atomic Chat data folder, model tree and credentials file.
+Команды терминала (то же самое, для скриптов):
 
-  doctor [--fix] [--yes]
-        Diagnose the installation: config and JSON files, stale locks, the local
-        API server on :1337, interrupted downloads, model registry integrity,
-        API-key store, free disk space and recent log errors.
-        --fix performs the safe repairs (always with a backup, asks before each
-        one unless --yes).
-
+  where                  показать папку данных Atomic Chat
+  doctor [--fix] [--yes] диагностика; --fix выполняет безопасные ремонты
   export [--out DIR] [--copy-models]
-        Write a portable bundle: chats, the model list, cloud provider keys.
-        --copy-models also copies the model weight files (they are large).
-
+                         переносимый бандл: чаты, модели, ключи провайдеров
   import <bundle> [--yes]
-        Restore an export bundle into this Atomic Chat data folder: chats,
-        model files and provider keys (merged, never clobbered).
-
+                         восстановить бандл в этот Atomic Chat
   ollama [--out DIR] [--force]
-        Migrate every local GGUF model into Ollama with `ollama create`.
-        Chats and cloud keys go to the export bundle (Ollama stores neither).
-        --force re-creates models that already exist in Ollama.
+                         перенести GGUF-модели в Ollama, чаты и ключи — в бандл
+  server                 проверить локальный бэкенд и напечатать адреса
+  phone                  телефон как диск / второй ИИ-сервер / честно про VRAM
+  lan                    адреса для приложений на телефоне (та же Wi-Fi сеть)
 
-  lan
-        Print the base URLs phone apps can use on the same Wi-Fi.
+Опции:
+  --data-folder PATH   использовать эту папку данных вместо найденной
+  --out DIR            куда писать экспорт
 
-Options:
-  --data-folder PATH   Use this data folder instead of the located one.
-  --out DIR            Where the export bundle goes.
-
-More: https://github.com/5tygsy5fmh-pixel/atomic-chat-toolkit
+Подробности: https://github.com/5tygsy5fmh-pixel/atomic-chat-toolkit

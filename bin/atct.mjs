@@ -2,27 +2,26 @@
 /**
  * atct — Atomic Chat Toolkit
  *
- *   node bin/atct.mjs <command> [options]
- *
- * Commands:
- *   where                  show the located data folder and what lives in it
- *   doctor [--fix] [--yes] diagnose the Atomic Chat installation; --fix performs the safe repairs
- *   export [--out DIR] [--copy-models]
- *                          write a portable bundle: chats, model list, cloud provider keys
- *   import <bundle> [--yes]
- *                          restore an export bundle into this Atomic Chat's data folder
- *   ollama [--out DIR] [--force]
- *                          migrate local GGUF models into Ollama; chats and keys go to the bundle
- *   lan                    print the URLs phone apps can use on the same Wi-Fi
- *   help                   this text
+ * Without arguments (or with `menu`) it opens the interactive terminal menu:
+ * everything — diagnostics, repair, data transfer, the local server, the phone —
+ * is done from the menu, one keypress at a time. The commands below still work.
  */
+import { choose, clearScreen, pause } from '../src/lib/ui.mjs'
 import { resolveDataFolder, dataLayout } from '../src/lib/paths.mjs'
 import { runDoctor } from '../src/lib/doctor.mjs'
-import { exportBundle, importBundle, describeBundle } from '../src/lib/migrate.mjs'
-import { migrateToOllama } from '../src/lib/ollama.mjs'
-import { lanAddresses } from '../src/lib/util.mjs'
-import { join } from 'node:path'
-import { readFile } from 'node:fs/promises'
+import {
+  actHelp,
+  actWhere,
+  actDoctor,
+  actDoctorMenu,
+  actExport,
+  actExportMenu,
+  actImport,
+  actOllama,
+  actServer,
+  actLan,
+  actPhone,
+} from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
 
@@ -43,83 +42,101 @@ function parseOptions(argv) {
   return opts
 }
 
-function data() {
-  const opts = parseOptions(rest)
-  return { layout: dataLayout(resolveDataFolder(opts.dataFolder)), opts }
+const opts = parseOptions(rest)
+
+/** The interactive menu: every action behind one button. */
+async function runMenu() {
+  const items = [
+    { label: 'Проверить компьютер', hint: 'диагностика Atomic Chat' },
+    { label: 'Починить найденное', hint: 'безопасный ремонт с бэкапами' },
+    { label: 'Сервер: поднять/проверить', hint: 'локальный бэкенд и адреса' },
+    { label: 'Перенести всё в Ollama', hint: 'модели + чаты + ключи' },
+    { label: 'Экспорт всего в бандл', hint: 'для другого компьютера' },
+    { label: 'Импорт бандла', hint: 'восстановить перенос' },
+    { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
+    { label: 'Где мои данные', hint: 'пути' },
+    { label: 'Помощь', hint: 'команды терминала' },
+    { label: 'Выход' },
+  ]
+  for (;;) {
+    clearScreen()
+    const pick = await choose('Atomic Chat Toolkit — выберите действие:', items)
+    if (pick < 0 || pick === items.length - 1) break
+    clearScreen()
+    switch (pick) {
+      case 0:
+        await actDoctor(opts)
+        await actDoctorMenu(opts)
+        break
+      case 1:
+        await runDoctor(dataLayout(resolveDataFolder(opts?.dataFolder)), { fix: true, yes: false })
+        break
+      case 2:
+        await actServer()
+        break
+      case 3:
+        await actOllama(opts)
+        break
+      case 4:
+        await actExportMenu(opts)
+        break
+      case 5:
+        await actImport(opts)
+        break
+      case 6:
+        await actPhone()
+        break
+      case 7:
+        await actWhere(opts)
+        break
+      case 8:
+        await actHelp()
+        break
+      default:
+        break
+    }
+    await pause()
+  }
 }
 
 async function main() {
-  const opts = parseOptions(rest)
-  switch (command) {
-    case undefined:
+  switch (command ?? 'menu') {
+    case 'menu':
+      await runMenu()
+      return
     case 'help':
     case '--help':
-    case '-h': {
-      console.log((await readFile(new URL('./help.txt', import.meta.url), 'utf8')))
+    case '-h':
+      await actHelp()
       return
-    }
-    case 'where': {
-      const { layout } = data()
-      console.log(`App config : ${layout.appConfigFile}`)
-      console.log(`Data folder: ${layout.root}`)
-      console.log(`Models     : ${layout.modelsDir}`)
-      console.log(`Core       : ${layout.coreDir}`)
-      console.log(`API keys   : ${layout.credentialsFile}`)
+    case 'where':
+      await actWhere(opts)
       return
-    }
     case 'doctor': {
-      const { layout } = data()
-      const result = await runDoctor(layout, { fix: opts.fix, yes: opts.yes })
-      process.exitCode = result.failed > 0 ? 1 : 0
+      process.exitCode = await actDoctor(opts, { fix: opts.fix })
       return
     }
-    case 'export': {
-      const { layout } = data()
-      const out = opts.out ?? join(process.cwd(), `atomic-chat-export-${new Date().toISOString().slice(0, 10)}`)
-      console.log(`Exporting to ${out} …`)
-      const manifest = await exportBundle(layout, out, { copyModels: opts.copyModels })
-      console.log(`Done: ${manifest.counts.chats} chat file(s), ${manifest.counts.models} model(s)${opts.copyModels ? ', weights copied' : ' (weights not copied; pass --copy-models to include them)'}.`)
-      console.log('providers.json holds your API keys — keep the bundle private.')
+    case 'export':
+      await actExport(opts)
       return
-    }
     case 'import': {
-      const { layout } = data()
-      const bundle = opts.positional[0]
-      if (!bundle) {
-        console.log('Usage: atct import <bundle-folder> [--yes]')
-        process.exitCode = 1
-        return
-      }
-      console.log(`Bundle: ${await describeBundle(bundle)}`)
-      const notes = await importBundle(layout, bundle, { yes: opts.yes })
-      for (const note of notes) console.log(`- ${note}`)
-      console.log('Start Atomic Chat again to see the imported data.')
+      process.exitCode = (await actImport(opts)) ?? 0
       return
     }
-    case 'ollama': {
-      const { layout } = data()
-      const out = opts.out ?? join(process.cwd(), `atomic-chat-export-${new Date().toISOString().slice(0, 10)}`)
-      await migrateToOllama(layout, { outDir: out, skipExisting: !opts.force, force: opts.force })
+    case 'ollama':
+      await actOllama(opts)
       return
-    }
-    case 'lan': {
-      console.log('Atomic Chat serves an OpenAI-compatible API at http://localhost:1337/v1.')
-      console.log('To expose it: Settings → server host 0.0.0.0 (same network only).')
-      console.log('')
-      const addresses = lanAddresses()
-      if (addresses.length === 0) {
-        console.log('No LAN IPv4 address found — connect this computer to Wi-Fi first.')
-      } else {
-        console.log('On the same Wi-Fi, point a phone app (Serval, Happier, FreeMilk, …) at:')
-        for (const ip of addresses) {
-          console.log(`  Atomic Chat → http://${ip}:1337/v1`)
-          console.log(`  Ollama      → http://${ip}:11434/v1   (start it with OLLAMA_HOST=0.0.0.0)`)
-        }
-      }
+    case 'server':
+      await actServer()
       return
-    }
+    case 'phone':
+      await actPhone()
+      return
+    case 'lan':
+      await actLan()
+      return
     default:
-      console.log(`Unknown command: ${command}. Run "atct help".`)
+      console.log(`Неизвестная команда: ${command}. Запустите "node bin/atct.mjs" без аргументов — откроется меню.`)
       process.exitCode = 1
   }
 }
