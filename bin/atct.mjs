@@ -29,6 +29,8 @@ import {
   actQuick,
   actReport,
   actModels,
+  actCheckChats,
+  actUncensor,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -75,6 +77,8 @@ async function runMenu() {
     { label: 'Проверить обновления', hint: 'движки, Atomic Chat, сама утилита' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
     { label: 'Модели: таблица и фильтры', hint: 'поиск, «только битые», удаление' },
+    { label: 'Проверить чаты после обновления', hint: 'целостность + карантин копий' },
+    { label: 'Цензура: снять с модели', hint: 'вариант в Ollama без отказов' },
     { label: 'Отчёт для багрепорта', hint: 'всё для issue одним файлом' },
     { label: 'Где мои данные', hint: 'пути' },
     { label: 'Помощь', hint: 'команды терминала' },
@@ -124,12 +128,18 @@ async function runMenu() {
         await actModels(opts)
         break
       case 12:
-        await actReport(opts)
+        await actCheckChats(opts)
         break
       case 13:
-        await actWhere(opts)
+        await actUncensor()
         break
       case 14:
+        await actReport(opts)
+        break
+      case 15:
+        await actWhere(opts)
+        break
+      case 16:
         await actHelp()
         break
       default:
@@ -192,6 +202,12 @@ async function main() {
       return
     case 'models':
       await actModels(opts)
+      return
+    case 'check-chats':
+      await actCheckChats(opts)
+      return
+    case 'uncensor':
+      await actUncensor()
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])

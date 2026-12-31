@@ -13,6 +13,8 @@ import { runUpdates } from '../src/lib/updates.mjs'
 import { quickMenu } from '../src/lib/quick.mjs'
 import { runReport } from '../src/lib/report.mjs'
 import { modelsTableMenu } from '../src/lib/models-table.mjs'
+import { checkChats } from '../src/lib/chat-check.mjs'
+import { uncensorMenu } from '../src/lib/uncensor.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -173,4 +175,14 @@ export async function actReport(opts) {
 /** The model registry as a filterable table. */
 export async function actModels(opts) {
   await modelsTableMenu(getData(opts))
+}
+
+/** Chat integrity check after an app update. */
+export async function actCheckChats(opts) {
+  await checkChats(getData(opts))
+}
+
+/** The censorship button (Ollama model variants with a no-refusal system prompt). */
+export async function actUncensor() {
+  await uncensorMenu()
 }
