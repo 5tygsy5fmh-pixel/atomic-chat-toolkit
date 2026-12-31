@@ -57,7 +57,7 @@ function header(step, total, title) {
 }
 
 /** Close the desktop app so nothing writes to the data folder during the transfer. */
-async function closeAtomicChat() {
+export async function closeAtomicChat() {
   if (process.platform === 'win32') {
     for (const image of ['Atomic Chat.exe', 'Atomic-Chat.exe', 'atomic-chat.exe']) {
       await run('taskkill', ['/IM', image, '/F'])

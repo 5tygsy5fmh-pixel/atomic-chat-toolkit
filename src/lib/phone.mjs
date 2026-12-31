@@ -13,11 +13,13 @@
  *    phone itself.
  */
 import { basename, dirname, join } from 'node:path'
-import { mkdir, stat } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, rename, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { choose, askText } from './ui.mjs'
-import { humanSize, isGguf, lanAddresses, run, runLive } from './util.mjs'
+import { humanSize, isGguf, lanAddresses, probePort, readJsonSafe, run, runLive } from './util.mjs'
 import { listModels } from './models.mjs'
 import { regenerateModelYml } from './doctor.mjs'
+import { closeAtomicChat } from './wizard.mjs'
 
 const PHONE_DIR = '/sdcard/atomic-chat'
 
@@ -392,6 +394,161 @@ async function checkServerFlow() {
   }
 }
 
+/**
+ * The key's `bound_to` value: sha256 of `[provider, base_url, custom_headers, models]`,
+ * exactly what the core's CloudRegistry computes when it stores a key.
+ */
+function bindingFor(provider, baseUrl, models) {
+  return createHash('sha256').update(JSON.stringify([provider, baseUrl, [], models])).digest('hex')
+}
+
+/** Atomic write, the way the core persists its files: `.tmp` + rename, mode restated. */
+async function writeAtomic(path, doc, { mode } = {}) {
+  const tmp = `${path}.tmp`
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(tmp, `${JSON.stringify(doc, null, 2)}\n`, mode ? { mode } : undefined)
+  if (mode && process.platform !== 'win32') await chmod(tmp, mode)
+  await rename(tmp, path)
+}
+
+/** A `.atct-backup` copy beside the file before it is replaced. */
+async function backupBeforeWrite(path) {
+  try {
+    await copyFile(path, `${path}.atct-backup`)
+  } catch {
+    // No previous version — nothing to back up.
+  }
+}
+
+/**
+ * Write the node into Atomic Chat's own settings: the non-secret half
+ * (`settings.json` → `cloud.providers`) and, when the node wants a key,
+ * the key into `credentials.json` with its binding.
+ */
+async function writeProvider(data, { provider, baseUrl, models, apiKey }) {
+  const settingsRes = await readJsonSafe(data.coreSettingsFile)
+  if (settingsRes.ok === false && !settingsRes.missing) {
+    throw new Error(`${data.coreSettingsFile} повреждён — сначала запустите проверку с ремонтом`)
+  }
+  const settings = settingsRes.ok ? settingsRes.value : {}
+  const cloud = settings.cloud && typeof settings.cloud === 'object' && !Array.isArray(settings.cloud) ? settings.cloud : {}
+  const list = Array.isArray(cloud.providers) ? cloud.providers.filter((p) => p?.provider !== provider) : []
+  list.push({ provider, base_url: baseUrl, custom_headers: [], models })
+  cloud.providers = list
+  settings.cloud = cloud
+  await backupBeforeWrite(data.coreSettingsFile)
+  await writeAtomic(data.coreSettingsFile, settings)
+
+  if (apiKey) {
+    const credRes = await readJsonSafe(data.credentialsFile)
+    if (credRes.ok === false && !credRes.missing) {
+      throw new Error(`${data.credentialsFile} повреждён — сначала запустите проверку с ремонтом`)
+    }
+    const credentials = credRes.ok ? credRes.value : { version: 1, providers: {} }
+    credentials.version = typeof credentials.version === 'number' ? credentials.version : 1
+    const providers =
+      credentials.providers && typeof credentials.providers === 'object' && !Array.isArray(credentials.providers)
+        ? credentials.providers
+        : {}
+    providers[provider] = {
+      api_key: apiKey,
+      updated_at: new Date().toISOString(),
+      bound_to: bindingFor(provider, baseUrl, models),
+    }
+    credentials.providers = providers
+    await backupBeforeWrite(data.credentialsFile)
+    await writeAtomic(data.credentialsFile, credentials, { mode: 0o600 })
+  }
+}
+
+async function waitForClosed() {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const probe = await probePort(1337)
+    if (!probe.open) return true
+    await new Promise((resolve) => setTimeout(resolve, 700))
+  }
+  return false
+}
+
+/** The second AI node: probe it, choose its models and names, register it in Atomic Chat. */
+async function bindNodeFlow(data) {
+  const ips = lanAddresses()
+  const ip = await askText('IP узла (телефона или компьютера с сервером)', ips[0] ?? '192.168.1.10')
+  const port = await askText('Порт (11434 — Ollama, 8080 — llama-server, 1337 — Atomic Chat)', '11434')
+  const baseUrl = `http://${ip}:${port}/v1`
+
+  console.log(`Проверяю ${baseUrl}/models …`)
+  let upstreamIds
+  try {
+    const res = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(5000) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const body = await res.json()
+    upstreamIds = (body?.data ?? []).map((m) => m?.id).filter((id) => typeof id === 'string')
+    if (upstreamIds.length === 0) throw new Error('сервер ответил, но списка моделей в ответе нет')
+  } catch (error) {
+    console.log(`[ОШИБКА] Узел не отвечает: ${error.message}`)
+    console.log('Подсказка: проверьте, что сервер запущен и оба устройства в одной Wi-Fi-сети;')
+    console.log('для Ollama нужен запуск OLLAMA_HOST=0.0.0.0, иначе она отвечает только самому телефону.')
+    return
+  }
+  console.log(`Узел отвечает. Модели: ${upstreamIds.join(', ')}`)
+
+  // Which models become available, and under which name.
+  const chosen = []
+  for (const upstreamId of upstreamIds) {
+    const include = await choose(`Модель «${upstreamId}» — подключить?`, ['Да, подключить', 'Нет'])
+    if (include !== 0) continue
+    const name = (await askText('Имя, под которым она будет доступна', upstreamId)).trim() || upstreamId
+    if (name !== upstreamId) {
+      console.log(`  Внимание: узел получит запрос с именем «${name}» — если он знает только «${upstreamId}», такой запрос вернёт ошибку.`)
+    }
+    chosen.push(name)
+  }
+  if (chosen.length === 0) {
+    console.log('Ни одной модели не выбрано — ничего не меняю.')
+    return
+  }
+
+  const defaultId = `node-${ip.split('.').join('-')}-${port}`
+  const provider = (
+    (await askText('Имя провайдера в Atomic Chat', defaultId)).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+  ) || defaultId
+  const apiKey = await askText('API-ключ узла (Enter — узел без ключа)', '')
+
+  // The app must not hold the settings files open while they change.
+  const appProbe = await probePort(1337)
+  if (appProbe.open) {
+    const choice = await choose('Atomic Chat сейчас запущен — его файлы настроек нельзя менять на ходу. Закрыть приложение?', [
+      'Да, закрой сам',
+      'Отмена — ничего не меняю',
+    ])
+    if (choice !== 0) return
+    await closeAtomicChat()
+    if (!(await waitForClosed())) {
+      console.log('Atomic Chat всё ещё работает — закройте окно и повторите пункт ещё раз.')
+      return
+    }
+  }
+
+  try {
+    await writeProvider(data, { provider, baseUrl, models: chosen, apiKey })
+  } catch (error) {
+    console.log(`[ОШИБКА] Не получилось вписать провайдера: ${error.message}`)
+    console.log('Подсказка: предыдущие версии файлов сохранены рядом (*.atct-backup).')
+    return
+  }
+
+  console.log('')
+  console.log(`Провайдер «${provider}» вписан в Atomic Chat (${data.coreSettingsFile}).`)
+  console.log('Перезапустите Atomic Chat — он появится в списке провайдеров, чаты смогут ходить на узел.')
+  console.log('')
+  console.log('Готовые значения для приложений на телефоне (Serval, Happier, FreeMilk и любых OpenAI-совместимых):')
+  console.log(`  Base URL : ${baseUrl}`)
+  console.log(`  API key  : ${apiKey ? '(тот же ключ узла — вписывайте его же)' : 'не нужен'}`)
+  console.log(`  Модели   : ${chosen.join(', ')}`)
+  console.log(`  Имя провайдера: ${provider}`)
+}
+
 /** The honest answer about VRAM/RAM. */
 async function vramFlow() {
   console.log([
@@ -423,6 +580,7 @@ export async function runPhone(data) {
       { label: 'Телефон как сетевой диск (Wi-Fi)', hint: 'буква диска Z: в Проводнике' },
       { label: 'ИИ на самом телефоне', hint: 'Termux + Ollama, второй сервер' },
       { label: 'Проверить ИИ-сервер телефона', hint: 'пинг и список моделей' },
+      { label: 'Подключить узел к Atomic Chat', hint: 'вписать в настройки + значения для приложений' },
       { label: 'Можно ли добавить VRAM/RAM?', hint: 'честный ответ' },
       { label: 'Назад' },
     ])
@@ -431,7 +589,8 @@ export async function runPhone(data) {
     else if (choice === 2) await networkDriveFlow()
     else if (choice === 3) await engineFlow()
     else if (choice === 4) await checkServerFlow()
-    else if (choice === 5) await vramFlow()
+    else if (choice === 5) await bindNodeFlow(data)
+    else if (choice === 6) await vramFlow()
     else return
     console.log('')
     const again = await choose('', ['Ещё что-то по телефону', 'Назад в меню'])
