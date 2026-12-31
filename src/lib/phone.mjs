@@ -404,7 +404,7 @@ async function pullModelFromPhone() {
 }
 
 /** The models submenu of the phone section. */
-async function modelFlow(data) {
+export async function modelFlow(data) {
   const choice = await choose('Модели между компьютером и телефоном:', [
     'Модель из реестра → на телефон',
     'Модель с телефона → в реестр Atomic Chat',
@@ -566,7 +566,7 @@ async function waitForClosed() {
 }
 
 /** The second AI node: probe it, choose its models and names, register it in Atomic Chat. */
-async function bindNodeFlow(data) {
+export async function bindNodeFlow(data) {
   const ips = lanAddresses()
   const ip = await askText('IP узла (телефона или компьютера с сервером)', ips[0] ?? '192.168.1.10')
   const port = await askText('Порт (11434 — Ollama, 8080 — llama-server, 1337 — Atomic Chat)', '11434')

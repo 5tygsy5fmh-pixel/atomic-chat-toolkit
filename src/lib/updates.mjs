@@ -55,7 +55,7 @@ async function latestRelease(repo) {
 }
 
 /** Installed build versions of one engine: the `<version>` folder names. */
-async function installedVersions(data, engineId) {
+export async function installedVersions(data, engineId) {
   try {
     const entries = await readdir(join(data.root, engineId, 'backends'), { withFileTypes: true })
     return entries.filter((e) => e.isDirectory()).map((e) => e.name)
@@ -71,7 +71,7 @@ function newestVersion(versions) {
 }
 
 /** The app's own version, best effort: the newest core log names it. */
-async function appVersionFromLogs(data) {
+export async function appVersionFromLogs(data) {
   try {
     const logs = await readdir(data.logsDir)
     const files = logs.filter((f) => f.toLowerCase().endsWith('.log')).sort().reverse()

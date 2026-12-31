@@ -10,6 +10,8 @@ import { lanAddresses, probePort, readJsonSafe } from '../src/lib/util.mjs'
 import { runPhone } from '../src/lib/phone.mjs'
 import { backupMenu, runBackupNow, defaultBackupDir } from '../src/lib/backup.mjs'
 import { runUpdates } from '../src/lib/updates.mjs'
+import { quickMenu } from '../src/lib/quick.mjs'
+import { runReport } from '../src/lib/report.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -155,4 +157,14 @@ export async function actBackupNow(opts) {
 /** Engine, app and toolkit update checks against GitHub releases. */
 export async function actUpdates(opts) {
   await runUpdates(getData(opts))
+}
+
+/** The one-button quick actions. */
+export async function actQuick(opts) {
+  await quickMenu(getData(opts))
+}
+
+/** The bug-report file on the Desktop. */
+export async function actReport(opts) {
+  await runReport(getData(opts))
 }

@@ -24,6 +24,9 @@ import {
   actPhone,
   actBackup,
   actBackupNow,
+  actUpdates,
+  actQuick,
+  actReport,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -52,6 +55,7 @@ const opts = parseOptions(rest)
 async function runMenu() {
   const items = [
     { label: 'Мастер: всё в один шаг', hint: 'проверка → перенос → сервер, одной кнопкой' },
+    { label: 'Быстрые действия', hint: 'фикс загрузки модели · хост и ключ · перенос' },
     { label: 'Проверить компьютер', hint: 'диагностика Atomic Chat' },
     { label: 'Починить найденное', hint: 'безопасный ремонт с бэкапами' },
     { label: 'Сервер: поднять/проверить', hint: 'локальный бэкенд и адреса' },
@@ -61,6 +65,7 @@ async function runMenu() {
     { label: 'Автобэкап чатов', hint: 'раз в день, хранить 7 копий' },
     { label: 'Проверить обновления', hint: 'движки, Atomic Chat, сама утилита' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
+    { label: 'Отчёт для багрепорта', hint: 'всё для issue одним файлом' },
     { label: 'Где мои данные', hint: 'пути' },
     { label: 'Помощь', hint: 'команды терминала' },
     { label: 'Выход' },
@@ -75,37 +80,43 @@ async function runMenu() {
         await runWizard(opts)
         break
       case 1:
+        await actQuick(opts)
+        break
+      case 2:
         await actDoctor(opts)
         await actDoctorMenu(opts)
         break
-      case 2:
+      case 3:
         await runDoctor(dataLayout(resolveDataFolder(opts?.dataFolder)), { fix: true, yes: false })
         break
-      case 3:
+      case 4:
         await actServer()
         break
-      case 4:
+      case 5:
         await actOllama(opts)
         break
-      case 5:
+      case 6:
         await actExportMenu(opts)
         break
-      case 6:
+      case 7:
         await actImport(opts)
         break
-      case 7:
-        await actBackup(opts)
-        break
       case 8:
-        await actPhone(opts)
+        await actBackup(opts)
         break
       case 9:
         await actUpdates(opts)
         break
       case 10:
-        await actWhere(opts)
+        await actPhone(opts)
         break
       case 11:
+        await actReport(opts)
+        break
+      case 12:
+        await actWhere(opts)
+        break
+      case 13:
         await actHelp()
         break
       default:
@@ -159,6 +170,12 @@ async function main() {
       return
     case 'updates':
       await actUpdates(opts)
+      return
+    case 'quick':
+      await actQuick(opts)
+      return
+    case 'report':
+      await actReport(opts)
       return
     default:
       console.log(`Неизвестная команда: ${command}. Запустите "node bin/atct.mjs" без аргументов — откроется меню.`)

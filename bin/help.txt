@@ -24,6 +24,9 @@ atct — Atomic Chat Toolkit
                          ежедневная задача планировщика
   updates                проверить обновления: движки (llama.cpp, atomic-engine),
                          Atomic Chat и сама утилита — против releases на GitHub
+  quick                  быстрые действия: фикс «Failed to load the model»,
+                         локальный хост и API-ключ, перенос между провайдерами
+  report                 отчёт для багрепорта одним файлом (на рабочем столе)
 
 Опции:
   --data-folder PATH   использовать эту папку данных вместо найденной
