@@ -520,7 +520,7 @@ async function backupBeforeWrite(path) {
  * (`settings.json` → `cloud.providers`) and, when the node wants a key,
  * the key into `credentials.json` with its binding.
  */
-async function writeProvider(data, { provider, baseUrl, models, apiKey }) {
+export async function writeProvider(data, { provider, baseUrl, models, apiKey }) {
   const settingsRes = await readJsonSafe(data.coreSettingsFile)
   if (settingsRes.ok === false && !settingsRes.missing) {
     throw new Error(`${data.coreSettingsFile} повреждён — сначала запустите проверку с ремонтом`)
@@ -556,7 +556,7 @@ async function writeProvider(data, { provider, baseUrl, models, apiKey }) {
   }
 }
 
-async function waitForClosed() {
+export async function waitForClosed() {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const probe = await probePort(1337)
     if (!probe.open) return true

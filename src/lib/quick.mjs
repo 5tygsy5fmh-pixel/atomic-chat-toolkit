@@ -11,9 +11,11 @@ import { homedir } from 'node:os'
 import { choose, askText, pause } from './ui.mjs'
 import { runDoctor } from './doctor.mjs'
 import { probePort, readJsonSafe, run, lanAddresses } from './util.mjs'
-import { migrateToOllama, importFromOllama } from './ollama.mjs'
+import { migrateToOllama } from './ollama.mjs'
 import { exportBundle } from './migrate.mjs'
-import { modelFlow, bindNodeFlow } from './phone.mjs'
+import { modelFlow, bindNodeFlow, writeProvider, waitForClosed } from './phone.mjs'
+import { closeAtomicChat } from './wizard.mjs'
+import { openWebUIMenu } from './openwebui.mjs'
 
 /** The engine builds the chat providers load their models from. */
 const LLAMA_ENGINES = [
@@ -143,6 +145,7 @@ async function transferMenu(data) {
     { label: '→ Ollama на этом компьютере', hint: 'GGUF-модели через ollama create' },
     { label: '← Из Ollama в этот Atomic Chat', hint: 'обратно: блобы Ollama в реестр' },
     { label: '→ Другой Atomic Chat / другой компьютер', hint: 'бандл: чаты + модели + ключи' },
+    { label: '→ Open WebUI (веб-интерфейс Ollama)', hint: 'чаты в формате импорта Open WebUI' },
     { label: '→ Android-телефон по кабелю', hint: 'модели в /sdcard/atomic-chat' },
     { label: '→ Телефон/компьютер по Wi-Fi как узел', hint: 'вписать endpoint в Atomic Chat' },
     { label: '→ iPhone и другие по обмену файлов', hint: 'бандл, который можно передать файлом' },
@@ -168,16 +171,21 @@ async function transferMenu(data) {
     return
   }
   if (choice === 3) {
-    await modelFlow(data)
+    await openWebUIMenu(data)
     await pause()
     return
   }
   if (choice === 4) {
-    await bindNodeFlow(data)
+    await modelFlow(data)
     await pause()
     return
   }
   if (choice === 5) {
+    await bindNodeFlow(data)
+    await pause()
+    return
+  }
+  if (choice === 6) {
     const out = await askText('Куда сохранить бандл для передачи', join(homedir(), 'Desktop', `atomic-chat-export-${new Date().toISOString().slice(0, 10)}`))
     const manifest = await exportBundle(data, out, { copyModels: false })
     console.log(`Бандл готов: ${out} (${manifest.counts.chats} чат(ов), ключи в providers.json).`)
@@ -195,18 +203,80 @@ async function transferMenu(data) {
   }
 }
 
+/**
+ * The other way to fix a broken backend: if the error survives the doctor's fix,
+ * put the models to work through Ollama and register Ollama inside Atomic Chat as
+ * a cloud provider — the usual chat UI keeps working on the same models.
+ */
+async function bypassToOllama(data) {
+  console.log('Обходной путь: пока бэкенд Atomic Chat не чинится, модели уходят в Ollama,')
+  console.log('а Atomic Chat вписывает её как облачного провайдера — чат-интерфейс продолжает работать.')
+  const version = await run('ollama', ['--version'])
+  if (version.code !== 0) {
+    console.log('Ollama не найдена — установите её с https://ollama.com/download и повторите пункт.')
+    return
+  }
+  const out = join(process.cwd(), `atomic-chat-export-${new Date().toISOString().slice(0, 10)}`)
+  const result = await migrateToOllama(data, { outDir: out, skipExisting: true, force: false })
+
+  const list = await run('ollama', ['list'])
+  const names = (list.stdout || '')
+    .split(/\r?\n/)
+    .slice(1)
+    .map((line) => line.trim().split(/\s+/)[0])
+    .filter(Boolean)
+  if (names.length === 0) {
+    console.log('В Ollama нет ни одной модели — выполните `ollama pull qwen2.5:3b` и повторите пункт.')
+    return
+  }
+
+  const appProbe = await probePort(1337)
+  if (appProbe.open) {
+    const choice = await choose('Atomic Chat запущен — чтобы вписать провайдера, его нужно закрыть. Закрыть?', [
+      'Да, закрой сам',
+      'Отмена — ничего не меняю',
+    ])
+    if (choice !== 0) return
+    await closeAtomicChat()
+    if (!(await waitForClosed())) {
+      console.log('Atomic Chat всё ещё работает — закройте окно и повторите пункт ещё раз.')
+      return
+    }
+  }
+
+  try {
+    await writeProvider(data, {
+      provider: 'ollama-local',
+      baseUrl: 'http://localhost:11434/v1',
+      models: names,
+      apiKey: '',
+    })
+  } catch (error) {
+    console.log(`[ОШИБКА] Не получилось вписать провайдера: ${error.message}`)
+    console.log('Подсказка: сначала выполните «Проверить компьютер» с починкой — битые настройки мешают записи.')
+    return
+  }
+  console.log('')
+  console.log(`Готово: провайдер «ollama-local» вписан (${result.imported} модель(ей) перенесено, ${names.length} доступно).`)
+  console.log('Перезапустите Atomic Chat → Cloud providers → «ollama-local» — и чатуйте моделями через Ollama,')
+  console.log('пока llama.cpp-бэкенд не будет починен (сборка ставится кнопкой в Inference engines).')
+  console.log('Вернуть всё обратно: тот же пункт после починки, плюс «← Из Ollama в этот Atomic Chat».')
+}
+
 /** The quick-actions menu. */
 export async function quickMenu(data) {
   for (;;) {
     const choice = await choose('Быстрые действия:', [
       { label: 'Починить «Failed to load the model»', hint: 'одна кнопка: диагностика + кэш движка + что нажать' },
+      { label: 'Обходной путь: через Ollama', hint: 'ошибка осталась? модели работают через Ollama' },
       { label: 'Локальный хост и API-ключ', hint: 'для подключения телефона одной кнопкой' },
       { label: 'Перенести данные между провайдерами', hint: 'Ollama · Atomic Chat · Android · iPhone · Wi-Fi' },
       { label: 'Назад' },
     ])
     if (choice === 0) await fixModelLoad(data)
-    else if (choice === 1) await endpointInfo(data)
-    else if (choice === 2) await transferMenu(data)
+    else if (choice === 1) await bypassToOllama(data)
+    else if (choice === 2) await endpointInfo(data)
+    else if (choice === 3) await transferMenu(data)
     else return
     console.log('')
     const again = await choose('', ['Ещё быстрое действие', 'Назад в меню'])

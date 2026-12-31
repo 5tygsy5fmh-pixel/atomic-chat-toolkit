@@ -31,6 +31,7 @@ import {
   actModels,
   actCheckChats,
   actUncensor,
+  actOpenWebUI,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -208,6 +209,9 @@ async function main() {
       return
     case 'uncensor':
       await actUncensor()
+      return
+    case 'openwebui':
+      await actOpenWebUI(opts)
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])

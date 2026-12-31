@@ -15,6 +15,7 @@ import { runReport } from '../src/lib/report.mjs'
 import { modelsTableMenu } from '../src/lib/models-table.mjs'
 import { checkChats } from '../src/lib/chat-check.mjs'
 import { uncensorMenu } from '../src/lib/uncensor.mjs'
+import { openWebUIMenu } from '../src/lib/openwebui.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -67,11 +68,26 @@ export async function actExport(opts) {
 /** Menu flow: export, asking whether to copy the weights (they are large). */
 export async function actExportMenu(opts) {
   const { choose } = await import('../src/lib/ui.mjs')
+  const kind = await choose('Что экспортировать:', [
+    { label: 'Бандл для другого Atomic Chat', hint: 'чаты + модели + ключи' },
+    { label: 'Чаты для Open WebUI', hint: 'веб-интерфейс Ollama, импорт одним файлом' },
+  ])
+  if (kind === 1) {
+    const out = opts?.out ?? join(process.cwd(), `atomic-chat-export-${new Date().toISOString().slice(0, 10)}`)
+    const { exportToOpenWebUI } = await import('../src/lib/openwebui.mjs')
+    await exportToOpenWebUI(getData(opts), out)
+    return
+  }
   const withWeights = await choose('Копировать сами файлы моделей в бандл?', [
     'Только список моделей и данные (быстро, мало места)',
     'Вместе с весами (много гигабайт)',
   ])
   await actExport({ ...opts, copyModels: withWeights === 1 })
+}
+
+/** Open WebUI export/import menu, also the `openwebui` command. */
+export async function actOpenWebUI(opts) {
+  await openWebUIMenu(getData(opts), opts?.out)
 }
 
 export async function actImport(opts) {
