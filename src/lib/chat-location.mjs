@@ -12,7 +12,8 @@ import { copyFile, mkdir, readdir, rename, rm, rmdir, symlink } from 'node:fs/pr
 import { probePort, run, walk, freeDiskBytes } from './util.mjs'
 import { choose, askText, pause } from './ui.mjs'
 import { configPath, readConfig, saveConfig } from './reminder.mjs'
-import { closeAtomicChat, waitForClosed } from './wizard.mjs'
+import { closeAtomicChat } from './wizard.mjs'
+import { waitForClosed } from './phone.mjs'
 import { logTransfer, beginTransfer, finishTransfer } from './journal.mjs'
 
 function stamp() {
