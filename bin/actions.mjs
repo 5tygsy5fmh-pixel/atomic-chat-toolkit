@@ -128,6 +128,14 @@ export async function actOllama(opts) {
 /** Check and explain the local OpenAI-compatible server(s). */
 export async function actServer(opts) {
   const data = getData(opts)
+
+  console.log('Сначала — диагностика и автопочинка установки (с бэкапом каждого файла)…')
+  const doctor = await runDoctor(data, { fix: true, yes: true })
+  if (doctor.failed > 0) {
+    console.log('[ВНИМАНИЕ] часть проблем автоматика чинить не умеет — их список выше.')
+  }
+  console.log('')
+
   const probe = await probePort(1337)
   if (!probe.open) {
     const go = await choose('Сервер Atomic Chat не отвечает. Попробовать запустить приложение?', [

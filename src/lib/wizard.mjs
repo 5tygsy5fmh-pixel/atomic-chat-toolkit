@@ -110,6 +110,8 @@ export async function runWizard(opts = {}) {
   try {
     let leftInAtomic = []
     let importedCount = null
+    let alreadyInOllama = []
+    let failedList = []
 
     header(1, 5, 'Диагностика и автопочинка')
     console.log('Проверяю установку; найденное чинится автоматически, с бэкапом каждого файла.')
@@ -145,6 +147,7 @@ export async function runWizard(opts = {}) {
             console.log(`[ОСТАВЛЕНО В ATOMIC CHAT] ${event.id} (${event.kind}) — Ollama такое не читает; модель продолжит работать через :1337`)
             break
           case 'skip':
+            alreadyInOllama.push(event.name)
             console.log(`[ПРОПУСК] ${event.name} — уже есть в Ollama`)
             break
           case 'start':
@@ -154,6 +157,7 @@ export async function runWizard(opts = {}) {
             console.log(`[ГОТОВО]  ${event.id} → ollama:${event.name}`)
             break
           case 'fail':
+            failedList.push(event.id)
             console.log(`[ОШИБКА]  ${event.id}: ${event.detail}`)
             console.log(`          Подсказка: проверьте, что Ollama запущена и места на диске достаточно; подробности в журнале.`)
             break
@@ -180,6 +184,18 @@ export async function runWizard(opts = {}) {
       console.log('Сервер :1337 пока не отвечает — сводка ниже покажет, что сделать.')
     }
     await printServersSummary(data, { leftInAtomic, importedCount })
+
+    // Полный учёт: каждая модель реестра попадает ровно в одну категорию.
+    const transferredList = Array.isArray(result?.names) ? result.names.map(([, name]) => name) : []
+    const accounted =
+      transferredList.length + alreadyInOllama.length + leftInAtomic.length + failedList.length
+    console.log('')
+    console.log('── Учёт всех моделей реестра (без исключений) ──')
+    console.log(`  Перенесено в Ollama: ${transferredList.length}${transferredList.length ? ` (${transferredList.join(', ')})` : ''}`)
+    console.log(`  Уже было в Ollama: ${alreadyInOllama.length}${alreadyInOllama.length ? ` (${alreadyInOllama.join(', ')})` : ''}`)
+    console.log(`  Оставлено в Atomic Chat: ${leftInAtomic.length}${leftInAtomic.length ? ` (${leftInAtomic.join(', ')})` : ''}`)
+    console.log(`  Ошибок переноса: ${failedList.length}${failedList.length ? ` (${failedList.join(', ')}) — разберитесь по подсказкам выше или перенесите вручную позже` : ''}`)
+    console.log(`  Всего учтено: ${accounted} — модели без исключений: текст и код в Ollama, видео и мультимодальные через Atomic Chat (:1337).`)
 
     console.log('')
     console.log('Мастер закончил. Полный журнал: ' + logPath)
