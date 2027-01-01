@@ -7,7 +7,8 @@
  * `ollama rm`, a written provider is stripped from the settings. Destructive
  * operations (deletions, dedupe) are recorded but never auto-rolled-back.
  */
-import { appendFile, chmod, dirname, join, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { appendFile, chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { run, readJsonSafe } from './util.mjs'
