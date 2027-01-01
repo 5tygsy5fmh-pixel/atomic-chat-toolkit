@@ -24,6 +24,7 @@ import { benchMenu } from '../src/lib/bench.mjs'
 import { compareMenu } from '../src/lib/compare.mjs'
 import { chainsMenu } from '../src/lib/chains.mjs'
 import { benchScheduleMenu } from '../src/lib/bench-schedule.mjs'
+import { recommendMenu } from '../src/lib/recommend.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -254,6 +255,11 @@ export async function actBenchNow(opts) {
     base: opts?.endpoint ?? 'http://localhost:11434/v1',
     csvFile: opts?.out ?? join(process.cwd(), 'atct-benchmarks.csv'),
   })
+}
+
+/** What to keep on the GPU: registry sorted into VRAM / offload / phone buckets. */
+export async function actFit(opts) {
+  await recommendMenu(getData(opts))
 }
 
 /** Side-by-side answer comparison of two models. */
