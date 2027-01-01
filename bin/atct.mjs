@@ -32,6 +32,7 @@ import {
   actCheckChats,
   actUncensor,
   actOpenWebUI,
+  actGpuTransfer,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -72,6 +73,7 @@ async function runMenu() {
     { label: 'Починить найденное', hint: 'безопасный ремонт с бэкапами' },
     { label: 'Сервер: поднять/проверить', hint: 'локальный бэкенд и адреса' },
     { label: 'Перенести всё в Ollama', hint: 'модели + чаты + ключи' },
+    { label: 'Модели → на видеокарту', hint: 'одной кнопкой, без перекачки по кругу' },
     { label: 'Экспорт всего в бандл', hint: 'для другого компьютера' },
     { label: 'Импорт бандла', hint: 'восстановить перенос' },
     { label: 'Автобэкап чатов', hint: 'раз в день, хранить 7 копий' },
@@ -111,36 +113,39 @@ async function runMenu() {
         await actOllama(opts)
         break
       case 6:
-        await actExportMenu(opts)
+        await actGpuTransfer(opts)
         break
       case 7:
-        await actImport(opts)
+        await actExportMenu(opts)
         break
       case 8:
-        await actBackup(opts)
+        await actImport(opts)
         break
       case 9:
-        await actUpdates(opts)
+        await actBackup(opts)
         break
       case 10:
-        await actPhone(opts)
+        await actUpdates(opts)
         break
       case 11:
-        await actModels(opts)
+        await actPhone(opts)
         break
       case 12:
-        await actCheckChats(opts)
+        await actModels(opts)
         break
       case 13:
-        await actUncensor()
+        await actCheckChats(opts)
         break
       case 14:
-        await actReport(opts)
+        await actUncensor()
         break
       case 15:
-        await actWhere(opts)
+        await actReport(opts)
         break
       case 16:
+        await actWhere(opts)
+        break
+      case 17:
         await actHelp()
         break
       default:
@@ -212,6 +217,9 @@ async function main() {
       return
     case 'openwebui':
       await actOpenWebUI(opts)
+      return
+    case 'gpu':
+      await actGpuTransfer(opts)
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])

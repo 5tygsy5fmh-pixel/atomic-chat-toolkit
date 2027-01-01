@@ -16,6 +16,7 @@ import { modelsTableMenu } from '../src/lib/models-table.mjs'
 import { checkChats } from '../src/lib/chat-check.mjs'
 import { uncensorMenu } from '../src/lib/uncensor.mjs'
 import { openWebUIMenu } from '../src/lib/openwebui.mjs'
+import { gpuTransferMenu } from '../src/lib/gpu-transfer.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -201,4 +202,9 @@ export async function actCheckChats(opts) {
 /** The censorship button (Ollama model variants with a no-refusal system prompt). */
 export async function actUncensor() {
   await uncensorMenu()
+}
+
+/** One button: registry models onto the GPU through Ollama. */
+export async function actGpuTransfer(opts) {
+  await gpuTransferMenu(getData(opts))
 }

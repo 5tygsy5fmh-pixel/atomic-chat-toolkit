@@ -17,7 +17,8 @@ import { regenerateModelYml } from './doctor.mjs'
 import { exportBundle } from './migrate.mjs'
 import { isGguf, readJsonSafe, run, runLive, walk } from './util.mjs'
 
-function safeName(id) {
+/** The Ollama-safe name of a registry model id. */
+export function safeName(id) {
   return (
     id
       .toLowerCase()
