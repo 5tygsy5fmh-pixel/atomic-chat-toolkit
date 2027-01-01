@@ -14,6 +14,7 @@ import { exportBundle } from './migrate.mjs'
 import { registerModelsInOllama } from './ollama.mjs'
 import { probePort, run } from './util.mjs'
 import { choose, askText } from './ui.mjs'
+import { printServersSummary, ensureAtomicServerUp } from './servers.mjs'
 
 const ANSI = /\x1B\[[0-9;?]*[a-zA-Z]/g
 
@@ -93,31 +94,6 @@ async function wizardStepCloseApp() {
   }
 }
 
-async function wizardStepEndpoints() {
-  console.log('Готовые адреса:')
-  console.log('  Atomic Chat → http://localhost:1337/v1')
-  console.log('  Ollama      → http://localhost:11434/v1')
-  console.log('')
-
-  const atomic = await probePort(1337)
-  if (atomic.healthy) {
-    console.log('[ГОТОВО] Atomic Chat отвечает на /v1/models — можно подключать приложения.')
-  } else if (atomic.open) {
-    console.log(`[ЖДЁТ]   Atomic Chat слушает :1337, но /v1/models ответил HTTP ${atomic.status} — загрузите модель в приложении.`)
-  } else {
-    console.log('[ЖДЁТ]   Atomic Chat не отвечает — мы закрыли его на шаге 2. Запустите приложение и загрузите модель, адрес заработает.')
-  }
-
-  const ollama = await probePort(11434)
-  if (ollama.healthy) {
-    console.log('[ГОТОВО] Ollama отвечает на /v1/models — перенесённые модели уже внутри.')
-  } else if (ollama.open) {
-    console.log(`[ЖДЁТ]   Ollama слушает :11434, но /v1/models ответил HTTP ${ollama.status}.`)
-  } else {
-    console.log('[ЖДЁТ]   Ollama не запущена — выполните команду `ollama serve`, модели из шага 4 появятся в ней.')
-  }
-}
-
 /** The whole flow, one button. */
 export async function runWizard(opts = {}) {
   const data = dataLayout(resolveDataFolder(opts?.dataFolder))
@@ -132,6 +108,9 @@ export async function runWizard(opts = {}) {
   console.log(`Всё, что произойдёт ниже, пишется в журнал: ${logPath}`)
 
   try {
+    let leftInAtomic = []
+    let importedCount = null
+
     header(1, 5, 'Диагностика и автопочинка')
     console.log('Проверяю установку; найденное чинится автоматически, с бэкапом каждого файла.')
     const doctor = await runDoctor(data, { fix: true, yes: true })
@@ -150,7 +129,8 @@ export async function runWizard(opts = {}) {
     console.log('providers.json содержит API-ключи — бандл никому не передавайте.')
 
     header(4, 5, 'Перенос моделей в Ollama')
-    console.log('Каждая GGUF-модель становится моделью Ollama; прогресс показывает сам ollama.')
+    console.log('Каждая совместимая GGUF-модель становится моделью Ollama; прогресс показывает сам ollama.')
+    console.log('Несовместимые с Ollama модели (видео, часть VLM) остаются в Atomic Chat — им ничего не угрожает.')
     const result = await registerModelsInOllama(data, {
       live: true,
       skipExisting: true,
@@ -161,7 +141,8 @@ export async function runWizard(opts = {}) {
             console.log(`Ollama: ${event.version}`)
             break
           case 'unsupported':
-            console.log(`[ПРОПУСК] ${event.id} (${event.kind}) — это не GGUF; скачайте GGUF-аналог командой ollama pull`)
+            leftInAtomic.push(event.id)
+            console.log(`[ОСТАВЛЕНО В ATOMIC CHAT] ${event.id} (${event.kind}) — Ollama такое не читает; модель продолжит работать через :1337`)
             break
           case 'skip':
             console.log(`[ПРОПУСК] ${event.name} — уже есть в Ollama`)
@@ -189,11 +170,16 @@ export async function runWizard(opts = {}) {
       console.log('Модели не перенесены: Ollama не установлена.')
       console.log('Бандл из шага 3 уже готов — установите Ollama (https://ollama.com/download) и запустите мастер ещё раз, он всё доделает.')
     } else {
+      importedCount = result.imported
       console.log(`Итог: перенесено — ${result.imported}, ошибок — ${result.failed}, пропущено — ${result.skipped}.`)
     }
 
-    header(5, 5, 'Сервер и адреса')
-    await wizardStepEndpoints()
+    header(5, 5, 'Серверы, адреса и ключи')
+    console.log('Проверяю оба сервера; если Atomic Chat не отвечает — пробую запустить приложение.')
+    if (!(await ensureAtomicServerUp(data))) {
+      console.log('Сервер :1337 пока не отвечает — сводка ниже покажет, что сделать.')
+    }
+    await printServersSummary(data, { leftInAtomic, importedCount })
 
     console.log('')
     console.log('Мастер закончил. Полный журнал: ' + logPath)

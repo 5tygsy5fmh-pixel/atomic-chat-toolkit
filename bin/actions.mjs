@@ -28,6 +28,7 @@ import { recommendMenu } from '../src/lib/recommend.mjs'
 import { journalMenu, performUndo, markRolledBack } from '../src/lib/journal.mjs'
 import { readConfig, saveConfig } from '../src/lib/reminder.mjs'
 import { toolkitVersionLabel } from '../src/lib/version.mjs'
+import { readServerState, printServersSummary, ensureAtomicServerUp } from '../src/lib/servers.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -124,34 +125,29 @@ export async function actOllama(opts) {
 }
 
 /** Check and explain the local OpenAI-compatible server(s). */
-export async function actServer() {
+export async function actServer(opts) {
+  const data = getData(opts)
   const probe = await probePort(1337)
-  if (probe.healthy) {
-    console.log('[OK]   Atomic Chat: http://localhost:1337/v1 отвечает — бэкенд поднят.')
-  } else if (probe.open) {
-    console.log(`[WARN] На :1337 кто-то слушает, но /v1/models ответил HTTP ${probe.status}.`)
-  } else {
-    console.log('[—]    Atomic Chat: на :1337 никто не слушает.')
-    console.log('       Запустите Atomic Chat и загрузите любую модель — сервер поднимется сам,')
-    console.log('       адрес для клиентов: http://localhost:1337/v1')
-  }
-  const ollama = await probePort(11434)
-  if (ollama.healthy) console.log('[OK]   Ollama: http://localhost:11434/v1 отвечает.')
-  else if (ollama.open) console.log(`[WARN] Ollama: слушает :11434, но /v1/models ответил HTTP ${ollama.status}.`)
-  else console.log('[—]    Ollama: не запущен (команда: ollama serve)')
-
-  const credentials = await readJsonSafe((await getData({})).credentialsFile)
-  if (credentials.ok) console.log('[OK]   API-ключи хранятся и читаются.')
-  else console.log('[—]    API-ключей нет (это нормально, если пользуетесь только локальными моделями).')
-
-  const addresses = lanAddresses()
-  if (addresses.length > 0) {
-    console.log('')
-    console.log('Для приложений на телефоне (та же Wi-Fi-сеть):')
-    for (const ip of addresses) {
-      console.log(`  http://${ip}:1337/v1  (Atomic Chat; в настройках поставьте host 0.0.0.0)`)
-      console.log(`  http://${ip}:11434/v1 (Ollama; запуск: OLLAMA_HOST=0.0.0.0 ollama serve)`)
+  if (!probe.open) {
+    const go = await choose('Сервер Atomic Chat не отвечает. Попробовать запустить приложение?', [
+      'Да, запусти приложение',
+      'Нет, только показать адреса',
+    ])
+    if (go === 0) {
+      const up = await ensureAtomicServerUp(data)
+      if (!up) console.log('Сервер :1337 так и не ответил — сводка ниже подскажет, что сделать.')
     }
+  }
+
+  await printServersSummary(data, {})
+
+  const state = await readServerState(data)
+  if (state?.apiKey) {
+    console.log('')
+    console.log(`Ключ прочитан из ${data.serverStateFile} (${state.keyField}) — никому его не передавайте.`)
+  }
+  if (state?.prefix) {
+    console.log(`Замечен префикс пути «/${state.prefix}» из настроек — он учтён в URL выше.`)
   }
 }
 

@@ -130,7 +130,7 @@ async function runMenu() {
         await runDoctor(dataLayout(resolveDataFolder(opts?.dataFolder)), { fix: true, yes: false })
         break
       case 4:
-        await actServer()
+        await actServer(opts)
         break
       case 5:
         await actOllama(opts)
@@ -233,7 +233,7 @@ async function main() {
       await actOllama(opts)
       return
     case 'server':
-      await actServer()
+      await actServer(opts)
       return
     case 'phone':
       await actPhone(opts)
