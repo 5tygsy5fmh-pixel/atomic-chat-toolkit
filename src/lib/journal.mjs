@@ -7,11 +7,11 @@
  * `ollama rm`, a written provider is stripped from the settings. Destructive
  * operations (deletions, dedupe) are recorded but never auto-rolled-back.
  */
-import { appendFile, chmod, dirname, join, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, dirname, join, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { run, readConfig, saveConfig, readJsonSafe } from './util.mjs'
-import { configPath } from './reminder.mjs'
+import { run, readJsonSafe } from './util.mjs'
+import { configPath, readConfig, saveConfig } from './reminder.mjs'
 import { choose, pause } from './ui.mjs'
 
 const KEEP = 50
@@ -340,32 +340,31 @@ export async function journalMenu(data) {
 async function pickRecord(data, transfers, index) {
   const record = transfers[index]
 
-    if (record.undo && !record.undone) {
-      console.log('Подробности:')
-      for (const [key, value] of Object.entries(record.details ?? {})) {
-        console.log(`  ${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`)
-      }
-      const go = await choose('Откатить этот перенос? (бэкапы и оригиналы остаются на месте)', ['Да, откатить', 'Только показать', 'Назад'])
-      if (go === 0) {
-        const done = await performUndo(data, record)
-        if (done) {
-          const fresh = await readConfig(data)
-          const found = (fresh.transfers ?? []).find((t) => t.id === record.id)
-          if (found) {
-            found.undone = true
-            await saveConfig(data, fresh)
-          }
-          await markRolledBack(data, record.id, 'rolled back via journal menu')
-          console.log('Перенос откачан (запись помечена в журнале).')
-        }
-      }
-    } else {
-      console.log('Подробности:')
-      for (const [key, value] of Object.entries(record.details ?? {})) {
-        console.log(`  ${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`)
-      }
-      if (!record.undo) console.log('У этой операции нет безопасного отката (например, это удаление).')
+  if (record.undo && !record.undone) {
+    console.log('Подробности:')
+    for (const [key, value] of Object.entries(record.details ?? {})) {
+      console.log(`  ${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`)
     }
-    await pause()
+    const go = await choose('Откатить этот перенос? (бэкапы и оригиналы остаются на месте)', ['Да, откатить', 'Только показать', 'Назад'])
+    if (go === 0) {
+      const done = await performUndo(data, record)
+      if (done) {
+        const fresh = await readConfig(data)
+        const found = (fresh.transfers ?? []).find((t) => t.id === record.id)
+        if (found) {
+          found.undone = true
+          await saveConfig(data, fresh)
+        }
+        await markRolledBack(data, record.id, 'rolled back via journal menu')
+        console.log('Перенос откачан (запись помечена в журнале).')
+      }
+    }
+  } else {
+    console.log('Подробности:')
+    for (const [key, value] of Object.entries(record.details ?? {})) {
+      console.log(`  ${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`)
+    }
+    if (!record.undo) console.log('У этой операции нет безопасного отката (например, это удаление).')
   }
+  await pause()
 }

@@ -11,6 +11,7 @@ import { choose } from './ui.mjs'
 import { probePort, run } from './util.mjs'
 import { listModels } from './models.mjs'
 import { registerModelsInOllama, safeName } from './ollama.mjs'
+import { logTransfer } from './journal.mjs'
 
 /** Names of models Ollama has imported (`ollama list`, first column). */
 async function ollamaListNames() {
@@ -108,6 +109,12 @@ export async function gpuTransferMenu(data) {
   }
   if (state.imported.length > 0) {
     console.log(`Только что импортировано: ${state.imported.length} шт. — ${state.imported.join(', ')}`)
+    await logTransfer(data, {
+      type: 'ollama-import',
+      summary: `${state.imported.length} модель(ей) реестра импортировано в Ollama (кнопка «на видеокарту»)`,
+      details: { imported: state.imported.length, names: state.imported },
+      undo: { kind: 'ollama-import', names: state.imported },
+    })
   }
   if (state.failed.length > 0) {
     console.log('Не перенеслись:')

@@ -280,7 +280,7 @@ async function main() {
       await actDiskReport(opts)
       return
     case 'bench':
-      await actBench()
+      await actBench(opts)
       return
     case 'compare':
       await actCompare()

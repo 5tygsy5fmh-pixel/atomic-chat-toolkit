@@ -9,6 +9,7 @@ import { appendFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { choose, askText, pause } from './ui.mjs'
 import { probePort } from './util.mjs'
+import { readConfig } from './reminder.mjs'
 import { listModelsOn } from './bench-list.mjs'
 
 export const DEFAULT_PROMPT = 'Напиши короткий абзац (5–7 предложений) о том, зачем нужен локальный ИИ на своём компьютере.'
@@ -59,7 +60,8 @@ export async function chatOnce(base, model, messages, maxTokens = 512) {
 }
 
 /** Make sure the Ollama server is up; start it detached when it is not. */
-export async function ensureOllamaServing() {  let probe = await probePort(11434)
+export async function ensureOllamaServing() {
+  let probe = await probePort(11434)
   if (probe.open) return true
   try {
     const { spawn } = await import('node:child_process')
@@ -260,7 +262,8 @@ export async function benchMenu(data) {
 
   console.log('')
   console.log('Замеряю. Первая модель обычно медленнее — это прогрев (загрузка весов в VRAM).')
-  const run = await benchAll(base, endpoint.name, targets, prompt, maxTokens)  printComparison(run.results)
+  const run = await benchAll(base, endpoint.name, targets, prompt, maxTokens)
+  printComparison(run.results)
 
   const file = join(process.cwd(), 'atct-benchmarks.csv')
   await saveCsv(file, endpoint.name, run.results)

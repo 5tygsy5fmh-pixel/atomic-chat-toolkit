@@ -11,7 +11,8 @@
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { walk, readConfig } from './util.mjs'
+import { walk } from './util.mjs'
+import { readConfig } from './reminder.mjs'
 import { findChats } from './chats.mjs'
 import { choose, askText, pause } from './ui.mjs'
 
