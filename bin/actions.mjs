@@ -26,6 +26,7 @@ import { chainsMenu } from '../src/lib/chains.mjs'
 import { benchScheduleMenu } from '../src/lib/bench-schedule.mjs'
 import { recommendMenu } from '../src/lib/recommend.mjs'
 import { journalMenu, performUndo, markRolledBack } from '../src/lib/journal.mjs'
+import { backendFixMenu } from '../src/lib/backend-fix.mjs'
 import { readConfig, saveConfig } from '../src/lib/reminder.mjs'
 import { toolkitVersionLabel } from '../src/lib/version.mjs'
 import { readServerState, printServersSummary, ensureAtomicServerUp } from '../src/lib/servers.mjs'
@@ -266,6 +267,11 @@ export async function actFit(opts) {
 /** The transfer journal with safe rollbacks. */
 export async function actJournal(opts) {
   await journalMenu(getData(opts))
+}
+
+/** Backend auto-repair: fetch the exact build the error asked for. */
+export async function actBackendFix(opts) {
+  await backendFixMenu(getData(opts))
 }
 
 /** Rollback from the command line: --last or an explicit record id. */

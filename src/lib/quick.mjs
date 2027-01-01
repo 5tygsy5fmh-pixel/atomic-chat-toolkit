@@ -16,6 +16,7 @@ import { exportBundle } from './migrate.mjs'
 import { modelFlow, bindNodeFlow, writeProvider, waitForClosed } from './phone.mjs'
 import { closeAtomicChat } from './wizard.mjs'
 import { openWebUIMenu } from './openwebui.mjs'
+import { backendFixMenu } from './backend-fix.mjs'
 
 /** The engine builds the chat providers load their models from. */
 const LLAMA_ENGINES = [
@@ -268,15 +269,17 @@ export async function quickMenu(data) {
   for (;;) {
     const choice = await choose('Быстрые действия:', [
       { label: 'Починить «Failed to load the model»', hint: 'одна кнопка: диагностика + кэш движка + что нажать' },
+      { label: 'Починить бэкенд до конца', hint: 'догрузить сборку из ошибки: поиск + SHA256' },
       { label: 'Обходной путь: через Ollama', hint: 'ошибка осталась? модели работают через Ollama' },
       { label: 'Локальный хост и API-ключ', hint: 'для подключения телефона одной кнопкой' },
       { label: 'Перенести данные между провайдерами', hint: 'Ollama · Atomic Chat · Android · iPhone · Wi-Fi' },
       { label: 'Назад' },
     ])
     if (choice === 0) await fixModelLoad(data)
-    else if (choice === 1) await bypassToOllama(data)
-    else if (choice === 2) await endpointInfo(data)
-    else if (choice === 3) await transferMenu(data)
+    else if (choice === 1) await backendFixMenu(data)
+    else if (choice === 2) await bypassToOllama(data)
+    else if (choice === 3) await endpointInfo(data)
+    else if (choice === 4) await transferMenu(data)
     else return
     console.log('')
     const again = await choose('', ['Ещё быстрое действие', 'Назад в меню'])

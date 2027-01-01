@@ -45,6 +45,7 @@ import {
   actFit,
   actJournal,
   actRollback,
+  actBackendFix,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -304,6 +305,9 @@ async function main() {
       return
     case 'rollback':
       await actRollback(opts)
+      return
+    case 'backend-fix':
+      await actBackendFix(opts)
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])
