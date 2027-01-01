@@ -32,7 +32,14 @@ jobs:
       - name: Make the one-click download zip
         run: zip -qr atomic-chat-toolkit.zip . -x ".git/*"
       - name: Release notes with the exact version
-        run: node -p "'Скачайте atomic-chat-toolkit.zip одним кликом (версия v' + require('./package.json').version + '), распакуйте и запустите `node bin/atct.mjs` (нужен Node.js 18+). В архиве всегда последняя сборка main — сверьте версию с заголовком меню.'" > release-body.txt
+        run: |
+          node --input-type=module -e "
+          import { readFileSync } from 'node:fs';
+          import { writeFile } from 'node:fs/promises';
+          const version = JSON.parse(readFileSync('./package.json', 'utf8')).version;
+          const text = 'Скачайте atomic-chat-toolkit.zip одним кликом (версия v' + version + '), распакуйте и запустите node bin/atct.mjs (нужен Node.js 18+). В архиве всегда последняя сборка main — сверьте версию с заголовком меню.';
+          await writeFile('release-body.txt', text);
+          "
       - name: Replace the previous zip in the latest release
         env:
           GH_TOKEN: ${{ github.token }}
