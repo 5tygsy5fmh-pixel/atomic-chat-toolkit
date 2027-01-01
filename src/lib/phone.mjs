@@ -13,6 +13,7 @@
  *    phone itself.
  */
 import { basename, dirname, join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { chmod, copyFile, mkdir, rename, stat, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { choose, askText } from './ui.mjs'
@@ -359,6 +360,11 @@ async function pullModelFromPhone() {
   const targetData = dataLayout(targetRoot)
   const localDir = join(targetData.modelsDir, ...id.split('/'))
   await mkdir(localDir, { recursive: true })
+  const transaction = await beginTransfer(targetData, {
+    operation: 'phone_import',
+    source: remotePath(id),
+    destination: localDir,
+  })
 
   const files = await shell(`find "${remotePath(id)}" -type f`)
   const remoteFiles = (files.stdout || '')
@@ -371,15 +377,19 @@ async function pullModelFromPhone() {
   }
 
   let pulled = 0
+  const createdFiles = []
   for (const remote of remoteFiles) {
     const rel = remote.slice(remotePath(id).length + 1).split('\\').join('/')
     const localPath = join(localDir, ...rel.split('/'))
     await mkdir(dirname(localPath), { recursive: true })
     const res = await run('adb', ['pull', remote, localPath])
-    if (res.code === 0) pulled += 1
-    else console.log(`[ОШИБКА] ${rel}: ${res.stderr.trim().split('\n')[0].slice(0, 160)}`)
+    if (res.code === 0) {
+      pulled += 1
+      createdFiles.push(localPath)
+    } else console.log(`[ОШИБКА] ${rel}: ${res.stderr.trim().split('\n')[0].slice(0, 160)}`)
   }
   console.log(`Забрано с телефона: ${pulled}/${remoteFiles.length} файл(ов) → ${localDir}`)
+  await finishTransfer(targetData, transaction, { created_items: createdFiles })
 
   // Registry restore: without a model.yml the file is just a file, not a model.
   let hasYml = false
@@ -535,44 +545,67 @@ async function backupBeforeWrite(path) {
   }
 }
 
+
 /**
  * Write the node into Atomic Chat's own settings: the non-secret half
  * (`settings.json` → `cloud.providers`) and, when the node wants a key,
  * the key into `credentials.json` with its binding.
  */
 export async function writeProvider(data, { provider, baseUrl, models, apiKey }) {
-  const settingsRes = await readJsonSafe(data.coreSettingsFile)
-  if (settingsRes.ok === false && !settingsRes.missing) {
-    throw new Error(`${data.coreSettingsFile} повреждён — сначала запустите проверку с ремонтом`)
-  }
-  const settings = settingsRes.ok ? settingsRes.value : {}
-  const cloud = settings.cloud && typeof settings.cloud === 'object' && !Array.isArray(settings.cloud) ? settings.cloud : {}
-  const list = Array.isArray(cloud.providers) ? cloud.providers.filter((p) => p?.provider !== provider) : []
-  list.push({ provider, base_url: baseUrl, custom_headers: [], models })
-  cloud.providers = list
-  settings.cloud = cloud
-  await backupBeforeWrite(data.coreSettingsFile)
-  await writeAtomic(data.coreSettingsFile, settings)
+  const transaction = await beginTransfer(data, {
+    operation: 'provider_add',
+    source: baseUrl,
+    destination: provider,
+  })
+  const overwritten = []
+  const finish = async (status, error = null) =>
+    finishTransfer(data, transaction, { status, error, overwritten_items: overwritten })
+  try {
+    const settingsRes = await readJsonSafe(data.coreSettingsFile)
+    if (settingsRes.ok === false && !settingsRes.missing) {
+      throw new Error(`${data.coreSettingsFile} повреждён — сначала запустите проверку с ремонтом`)
+    }
+    const settings = settingsRes.ok ? settingsRes.value : {}
+    const cloud = settings.cloud && typeof settings.cloud === 'object' && !Array.isArray(settings.cloud) ? settings.cloud : {}
+    const list = Array.isArray(cloud.providers) ? cloud.providers.filter((p) => p?.provider !== provider) : []
+    list.push({ provider, base_url: baseUrl, custom_headers: [], models })
+    cloud.providers = list
+    settings.cloud = cloud
+    const settingsBackup = `${data.coreSettingsFile}.atct-backup`
+    if (existsSync(data.coreSettingsFile)) {
+      await copyFile(data.coreSettingsFile, settingsBackup)
+      overwritten.push({ path: data.coreSettingsFile, backup: settingsBackup })
+    }
+    await writeAtomic(data.coreSettingsFile, settings)
 
-  if (apiKey) {
-    const credRes = await readJsonSafe(data.credentialsFile)
-    if (credRes.ok === false && !credRes.missing) {
-      throw new Error(`${data.credentialsFile} повреждён — сначала запустите проверку с ремонтом`)
+    if (apiKey) {
+      const credRes = await readJsonSafe(data.credentialsFile)
+      if (credRes.ok === false && !credRes.missing) {
+        throw new Error(`${data.credentialsFile} повреждён — сначала запустите проверку с ремонтом`)
+      }
+      const credentials = credRes.ok ? credRes.value : { version: 1, providers: {} }
+      credentials.version = typeof credentials.version === 'number' ? credentials.version : 1
+      const providers =
+        credentials.providers && typeof credentials.providers === 'object' && !Array.isArray(credentials.providers)
+          ? credentials.providers
+          : {}
+      providers[provider] = {
+        api_key: apiKey,
+        updated_at: new Date().toISOString(),
+        bound_to: bindingFor(provider, baseUrl, models),
+      }
+      credentials.providers = providers
+      const credentialsBackup = `${data.credentialsFile}.atct-backup`
+      if (existsSync(data.credentialsFile)) {
+        await copyFile(data.credentialsFile, credentialsBackup)
+        overwritten.push({ path: data.credentialsFile, backup: credentialsBackup })
+      }
+      await writeAtomic(data.credentialsFile, credentials, { mode: 0o600 })
     }
-    const credentials = credRes.ok ? credRes.value : { version: 1, providers: {} }
-    credentials.version = typeof credentials.version === 'number' ? credentials.version : 1
-    const providers =
-      credentials.providers && typeof credentials.providers === 'object' && !Array.isArray(credentials.providers)
-        ? credentials.providers
-        : {}
-    providers[provider] = {
-      api_key: apiKey,
-      updated_at: new Date().toISOString(),
-      bound_to: bindingFor(provider, baseUrl, models),
-    }
-    credentials.providers = providers
-    await backupBeforeWrite(data.credentialsFile)
-    await writeAtomic(data.credentialsFile, credentials, { mode: 0o600 })
+    await finish('completed')
+  } catch (error) {
+    await finish('failed', error?.message ?? String(error))
+    throw error
   }
 }
 

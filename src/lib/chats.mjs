@@ -99,6 +99,7 @@ export async function importChats(bundleDir, data) {
   const entries = await walk(join(bundleDir, 'chats'), { maxDepth: 6, skip: new Set() })
   const { copyFile, mkdir: mkd } = await import('node:fs/promises')
   let copied = 0
+  const paths = []
   for (const e of entries) {
     if (e.dir) continue
     // Chats are stored as `<bundle>/chats/<root>/<rel>` — restore both levels.
@@ -113,9 +114,10 @@ export async function importChats(bundleDir, data) {
     try {
       await copyFile(e.path, target)
       copied += 1
+      paths.push(target)
     } catch {
       /* ignore */
     }
   }
-  return copied
+  return { count: copied, paths }
 }

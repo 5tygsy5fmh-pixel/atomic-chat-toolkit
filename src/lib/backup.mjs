@@ -148,7 +148,8 @@ async function restoreFlow(data, backupDir) {
     'Отмена',
   ])
   if (scope === 0) {
-    const copied = await importChats(bundle, data)
+    const chatsResult = await importChats(bundle, data)
+    const copied = chatsResult.count
     console.log(`Восстановлено файлов чатов: ${copied}. Перезапустите Atomic Chat.`)
     return
   }

@@ -4,73 +4,92 @@
  * Atomic Chat install — or another provider — needs to pick up where you left off.
  */
 import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { listModels } from './models.mjs'
 import { exportChats } from './chats.mjs'
 import { humanSize, readJsonSafe, ts } from './util.mjs'
-import { logTransfer } from './journal.mjs'
+import { logTransfer, beginTransfer, finishTransfer } from './journal.mjs'
 
 export async function exportBundle(data, outDir, { copyModels = false } = {}) {
   await mkdir(outDir, { recursive: true })
-  const models = await listModels(data)
+  const transaction = await beginTransfer(data, {
+    operation: 'bundle_export',
+    source: data.root,
+    destination: outDir,
+  })
+  const created = []
+  try {
+    const models = await listModels(data)
 
-  const modelsManifest = []
-  for (const model of models) {
-    const entry = {
-      id: model.id,
-      kind: model.kind,
-      dir: model.dir.replace(data.root, '<data>'),
-      keys: model.keys,
-      files: model.files.map((f) => ({ name: f.name, size: f.size, gguf: f.gguf ?? undefined })),
-    }
-    if (copyModels) {
-      const target = join(outDir, 'models', model.id)
-      await mkdir(target, { recursive: true })
-      for (const f of model.files) {
-        if (f.partial || f.pointer || f.size === 0) continue
-        try {
-          await copyFile(f.path, join(target, f.name))
-          entry.copied = (entry.copied ?? 0) + f.size
-        } catch {
-          entry.copyErrors = entry.copyErrors ?? []
-          entry.copyErrors.push(f.name)
+    const modelsManifest = []
+    for (const model of models) {
+      const entry = {
+        id: model.id,
+        kind: model.kind,
+        dir: model.dir.replace(data.root, '<data>'),
+        keys: model.keys,
+        files: model.files.map((f) => ({ name: f.name, size: f.size, gguf: f.gguf ?? undefined })),
+      }
+      if (copyModels) {
+        const target = join(outDir, 'models', model.id)
+        await mkdir(target, { recursive: true })
+        for (const f of model.files) {
+          if (f.partial || f.pointer || f.size === 0) continue
+          try {
+            await copyFile(f.path, join(target, f.name))
+            created.push(join(target, f.name))
+            entry.copied = (entry.copied ?? 0) + f.size
+          } catch {
+            entry.copyErrors = entry.copyErrors ?? []
+            entry.copyErrors.push(f.name)
+          }
         }
       }
+      modelsManifest.push(entry)
     }
-    modelsManifest.push(entry)
+    await writeFile(join(outDir, 'models.json'), JSON.stringify(modelsManifest, null, 2))
+    created.push(join(outDir, 'models.json'))
+
+    const chats = await exportChats(data, outDir)
+    for (const chat of chats) created.push(join(outDir, 'chats', chat.root, chat.rel))
+
+    const providers = { exportedAt: ts(), note: 'Contains live API keys. Do NOT publish or share this bundle.' }
+    const credentials = await readJsonSafe(data.credentialsFile)
+    if (credentials.ok) providers.credentials = credentials.value
+    else providers.credentials = null
+    const coreSettings = await readJsonSafe(data.coreSettingsFile)
+    providers.coreSettings = coreSettings.ok ? coreSettings.value : null
+    await writeFile(join(outDir, 'providers.json'), JSON.stringify(providers, null, 2))
+    created.push(join(outDir, 'providers.json'))
+
+    const manifest = {
+      app: 'atomic-chat',
+      exportedAt: ts(),
+      sourceDataFolder: data.root,
+      counts: {
+        chats: chats.length,
+        models: models.length,
+      },
+      chats,
+      includesModelWeights: copyModels,
+    }
+    await writeFile(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2))
+    created.push(join(outDir, 'manifest.json'))
+
+    await finishTransfer(data, transaction, { created_items: created })
+
+    await logTransfer(data, {
+      type: 'bundle-export',
+      summary: `Бандл: ${manifest.counts.chats} чат(ов), ${manifest.counts.models} модель(ей) → ${outDir}`,
+      details: { out_dir: outDir, includes_model_weights: copyModels },
+    })
+
+    return manifest
+  } catch (error) {
+    await finishTransfer(data, transaction, { status: 'failed', error: error?.message ?? String(error), created_items: created })
+    throw error
   }
-  await writeFile(join(outDir, 'models.json'), JSON.stringify(modelsManifest, null, 2))
-
-  const chats = await exportChats(data, outDir)
-
-  const providers = { exportedAt: ts(), note: 'Contains live API keys. Do NOT publish or share this bundle.' }
-  const credentials = await readJsonSafe(data.credentialsFile)
-  if (credentials.ok) providers.credentials = credentials.value
-  else providers.credentials = null
-  const coreSettings = await readJsonSafe(data.coreSettingsFile)
-  providers.coreSettings = coreSettings.ok ? coreSettings.value : null
-  await writeFile(join(outDir, 'providers.json'), JSON.stringify(providers, null, 2))
-
-  const manifest = {
-    app: 'atomic-chat',
-    exportedAt: ts(),
-    sourceDataFolder: data.root,
-    counts: {
-      chats: chats.length,
-      models: models.length,
-    },
-    chats,
-    includesModelWeights: copyModels,
-  }
-  await writeFile(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2))
-
-  await logTransfer(data, {
-    type: 'bundle-export',
-    summary: `Бандл: ${manifest.counts.chats} чат(ов), ${manifest.counts.models} модель(ей) → ${outDir}`,
-    details: { out_dir: outDir, includes_model_weights: copyModels },
-  })
-
-  return manifest
 }
 
 /**
@@ -80,9 +99,18 @@ export async function exportBundle(data, outDir, { copyModels = false } = {}) {
  */
 export async function importBundle(data, bundleDir, { yes = false } = {}) {
   const notes = []
+  const transaction = await beginTransfer(data, {
+    operation: 'bundle_import',
+    source: bundleDir,
+    destination: data.root,
+  })
+  const created = []
+  const overwritten = []
 
   // 1. Chats.
-  const chats = await importChats(bundleDir, data)
+  const chatsResult = await importChats(bundleDir, data)
+  const chats = chatsResult.count
+  created.push(...chatsResult.paths)
   notes.push(`${chats} chat file(s) imported`)
 
   // 2. Models — each exported model directory keeps its id as its relative path under
@@ -114,7 +142,9 @@ export async function importBundle(data, bundleDir, { yes = false } = {}) {
     for (const f of files) {
       if (f.dir) continue
       try {
-        await copyFile(f.path, join(target, f.name))
+        const targetFile = join(target, f.name)
+        await copyFile(f.path, targetFile)
+        created.push(targetFile)
       } catch {
         /* ignore */
       }
@@ -133,12 +163,19 @@ export async function importBundle(data, bundleDir, { yes = false } = {}) {
       if (existing.ok && !existing.missing && !yes) {
         notes.push('provider keys: existing credentials.json found — merged on top of it (existing keys win on conflicts)')
       }
+      if (existsSync(data.credentialsFile)) {
+        const backup = `${data.credentialsFile}.atct-backup`
+        await copyFile(data.credentialsFile, backup)
+        overwritten.push({ path: data.credentialsFile, backup })
+      }
       await writeFile(data.credentialsFile, JSON.stringify(merged, null, 2))
       notes.push('cloud provider keys imported')
     }
   } catch {
     /* no providers in the bundle */
   }
+
+  await finishTransfer(data, transaction, { created_items: created, overwritten_items: overwritten })
 
   await logTransfer(data, {
     type: 'bundle-import',
