@@ -10,6 +10,13 @@
 - [Альтернатива: архив исходников main.zip](https://github.com/5tygsy5fmh-pixel/atomic-chat-toolkit/archive/refs/heads/main.zip) — кнопка Code → Download ZIP в том же виде.
 - [Все релизы](https://github.com/5tygsy5fmh-pixel/atomic-chat-toolkit/releases) — боковая панель Releases → Assets.
 
+### Проверка после распаковки
+
+1. Запустите **`run.cmd`** (двойной клик) — он проверит Node.js и откроет меню.
+2. Или в терминале из папки распаковки: `node bin\atct.mjs help` — первая строка показывает версию. Сейчас это **v0.2.1**: если видите меньшую — вы запускаете предыдущую распаковку, распакуйте свежий ZIP в чистую папку.
+3. `type package.json | findstr "type"` — должно показать `"type": "module"` (в архиве оно есть всегда).
+4. Ошибка «Unexpected token 'export'» в .mjs-файле при корректном `package.json` практически всегда означает, что запускается старая копия или файл был повреждён при распаковке — распакуйте ZIP заново целиком.
+
 ## Интерактивный режим — всё кнопками
 
 ```bash

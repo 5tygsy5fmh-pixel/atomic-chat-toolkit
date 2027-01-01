@@ -11,9 +11,15 @@
  */
 import { join, dirname } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
 import { findChats } from './chats.mjs'
 import { readJsonSafe } from './util.mjs'
 import { choose, askText, pause } from './ui.mjs'
+
+/** Не полагаемся на глобальный crypto — он есть не во всех Node 18. */
+function uuid() {
+  return randomBytes(16).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
+}
 
 const ROLES = new Set(['user', 'assistant', 'system', 'tool'])
 
@@ -27,7 +33,7 @@ function extractMessages(value, out, depth = 0) {
   const role = typeof value.role === 'string' ? value.role.toLowerCase() : null
   const content = typeof value.content === 'string' ? value.content : null
   if (role && ROLES.has(role) && content !== null) {
-    out.push({ id: crypto.randomUUID(), role, content })
+    out.push({ id: uuid(), role, content })
   }
   for (const child of Object.values(value)) {
     if (child && typeof child === 'object') extractMessages(child, out, depth + 1)
@@ -66,7 +72,7 @@ export async function exportToOpenWebUI(data, outDir) {
   for (const [threadKey, group] of groups) {
     if (group.messages.length === 0) continue
     const title = titleFor(group.messages, group.titleHints[0])
-    const id = crypto.randomUUID()
+    const id = uuid()
     exported.push({
       id,
       title,
@@ -102,7 +108,7 @@ export async function importFromOpenWebUI(data, filePath) {
     extractMessages(inner, messages)
     if (messages.length === 0) continue
     const title = typeof entry?.title === 'string' ? entry.title : typeof inner?.title === 'string' ? inner.title : null
-    const id = String(entry?.id ?? inner?.id ?? crypto.randomUUID()).replace(/[^A-Za-z0-9._-]+/g, '-')
+    const id = String(entry?.id ?? inner?.id ?? uuid()).replace(/[^A-Za-z0-9._-]+/g, '-')
     const file = join(targetDir, `${id}.json`)
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, `${JSON.stringify({ title: title ?? 'Импорт из Open WebUI', messages }, null, 2)}\n`)
