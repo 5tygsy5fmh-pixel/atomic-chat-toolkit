@@ -43,6 +43,7 @@ import {
   actBenchNow,
   actFit,
   actJournal,
+  actRollback,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -58,6 +59,7 @@ function parseOptions(argv) {
     else if (arg === '--force') opts.force = true
     else if (arg === '--out') opts.out = argv[++i] ?? ''
     else if (arg === '--endpoint') opts.endpoint = argv[++i] ?? ''
+    else if (arg === '--last') opts.last = true
     else if (arg === '--backup-dir') opts.backupDir = argv[++i] ?? ''
     else if (arg === '--data-folder') opts.dataFolder = argv[++i] ?? ''
     else positional.push(arg)
@@ -298,6 +300,9 @@ async function main() {
       return
     case 'journal':
       await actJournal(opts)
+      return
+    case 'rollback':
+      await actRollback(opts)
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])

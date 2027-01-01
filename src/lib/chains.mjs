@@ -15,6 +15,77 @@ async function chainsOf(data) {
   return { config, chains }
 }
 
+/** Ready-made chains for common tasks; each step's model is chosen at creation. */
+const TEMPLATES = [
+  {
+    name: 'черновик → полировка',
+    hint: 'модель A пишет черновик, модель B доводит до финала',
+    steps: [
+      { task: 'Напиши черновик ответа по заданию пользователя. Только черновик, без вычитки.' },
+      { task: 'Отредактируй черновик из предыдущего шага: убери повторы и воду, улучши формулировки, сохрани смысл. Выведи финальный текст.' },
+    ],
+  },
+  {
+    name: 'сгенерировать → перевести',
+    hint: 'текст на русском → перевод на английский',
+    steps: [
+      { task: 'Напиши текст по заданию пользователя на русском языке.' },
+      { task: 'Переведи присланный текст на английский язык, сохранив стиль и смысл. Выведи только перевод.' },
+    ],
+  },
+  {
+    name: 'суммаризация → ответ',
+    hint: 'длинный текст сжимается, по сжатому отвечает вторая модель',
+    steps: [
+      { task: 'Сожми присланный текст до 5–7 ключевых пунктов. Только пункты, без воды.' },
+      { task: 'Ответь на вопрос пользователя, опираясь только на ключевые пункты из предыдущего шага.' },
+    ],
+  },
+]
+
+async function saveChain(data, name, endpoint, steps) {
+  const { config } = await chainsOf(data)
+  config.chains = config.chains ?? {}
+  config.chains[name] = {
+    endpoint: endpoint.base,
+    endpointName: endpoint.name,
+    steps,
+    created_at: new Date().toISOString(),
+  }
+  await saveConfig(data, config)
+  console.log('')
+  console.log(`Связка «${name}» сохранена:`)
+  steps.forEach((step, i) => console.log(`  ${i + 1}. ${step.model} — ${step.task}`))
+  console.log('Запуск: пункт «Запустить связку» или команда chains.')
+  await pause()
+}
+
+/** Compose a chain from a ready template: pick the model for each step. */
+async function createFromTemplate(data) {
+  const template = await choose('Готовый шаблон связки:', TEMPLATES.map((t) => ({ label: t.name, hint: t.hint })))
+  if (template < 0) return
+  const chosen = TEMPLATES[template]
+
+  const endpoint = await pickEndpoint()
+  if (!endpoint) return
+  let ids
+  try {
+    ids = await listModelsOn(endpoint.base)
+  } catch (error) {
+    console.log(`[ОШИБКА] ${error.message}`)
+    await pause()
+    return
+  }
+
+  const steps = []
+  for (let i = 0; i < chosen.steps.length; i += 1) {
+    const pick = await choose(`Шаг ${i + 1}/${chosen.steps.length} (${chosen.steps[i].task.slice(0, 48)}…) — какая модель:`, ids.map((id) => ({ label: id })))
+    if (pick < 0) return
+    steps.push({ model: ids[pick], task: chosen.steps[i].task })
+  }
+  await saveChain(data, chosen.name, endpoint, steps)
+}
+
 /** Compose a chain step by step: model + what it is responsible for. */
 async function createChain(data) {
   const endpoint = await pickEndpoint()
@@ -46,20 +117,7 @@ async function createChain(data) {
 
   const name = (await askText('Имя связки', `связка-${steps.length}-шагов`)).trim()
   if (!name) return
-  const { config } = await chainsOf(data)
-  config.chains = config.chains ?? {}
-  config.chains[name] = {
-    endpoint: endpoint.base,
-    endpointName: endpoint.name,
-    steps,
-    created_at: new Date().toISOString(),
-  }
-  await saveConfig(data, config)
-  console.log('')
-  console.log(`Связка «${name}» сохранена:`)
-  steps.forEach((step, i) => console.log(`  ${i + 1}. ${step.model} — ${step.task}`))
-  console.log('Запуск: пункт «Запустить связку» или команда chains.')
-  await pause()
+  await saveChain(data, name, endpoint, steps)
 }
 
 /** Run a chain: every step gets the original task plus the previous output. */
@@ -134,20 +192,22 @@ function cut(text, max = 60) {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
 }
 
-/** The chains menu: compose, run, delete. */
+/** The chains menu: templates, compose, run, delete. */
 export async function chainsMenu(data) {
   for (;;) {
     const { chains } = await chainsOf(data)
     const count = Object.keys(chains).length
     const choice = await choose(`Связки моделей (сохранено: ${count}) — одна делает одно, другая другое:`, [
-      'Составить связку',
+      'Создать из готового шаблона',
+      'Составить связку с нуля',
       'Запустить связку',
       'Удалить связку',
       'Назад',
     ])
-    if (choice === 0) await createChain(data)
-    else if (choice === 1) await runChain(data)
-    else if (choice === 2) await deleteChain(data)
+    if (choice === 0) await createFromTemplate(data)
+    else if (choice === 1) await createChain(data)
+    else if (choice === 2) await runChain(data)
+    else if (choice === 3) await deleteChain(data)
     else return
   }
 }

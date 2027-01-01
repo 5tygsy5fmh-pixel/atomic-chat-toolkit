@@ -26,6 +26,106 @@ const TYPE_LABELS = {
   'chats-location': 'Чаты перенесены',
 }
 
+const OPERATION_BY_TYPE = {
+  'phone-push': 'phone_export',
+  'phone-pull': 'phone_import',
+  'ollama-import': 'ollama_import',
+  'bundle-export': 'bundle_export',
+  'bundle-import': 'bundle_import',
+  'provider-add': 'provider_add',
+  'chats-location': 'chats_transfer',
+}
+
+/**
+ * The append-only JSONL journal (one JSON line per event, crash-tolerant),
+ * next to the config: `journal/transfers.jsonl`.
+ */
+function journalDir(data) {
+  return join(dirname(configPath(data)), 'journal')
+}
+
+function jsonlPath(data) {
+  return join(journalDir(data), 'transfers.jsonl')
+}
+
+async function appendJsonl(data, entry) {
+  await mkdir(journalDir(data), { recursive: true })
+  await appendFile(jsonlPath(data), `${JSON.stringify(entry)}\n`)
+}
+
+/** Transaction step 1: the planned operation is written before anything changes. */
+export async function beginTransfer(data, { operation, source, destination, planned = [], rollback = { kind: 'manual_only' } }) {
+  const id = randomBytes(8).toString('hex')
+  await appendJsonl(data, {
+    id,
+    time_started: new Date().toISOString(),
+    time_finished: null,
+    operation,
+    status: 'started',
+    source,
+    destination,
+    backup_path: null,
+    created_items: [],
+    overwritten_items: [],
+    planned,
+    rollback,
+    error: null,
+  })
+  return id
+}
+
+/** Transaction step 2: the actual outcome, with created/overwritten item lists. */
+export async function finishTransfer(data, id, { status = 'completed', backup_path = null, created_items = [], overwritten_items = [], error = null } = {}) {
+  await appendJsonl(data, {
+    id,
+    time_started: null,
+    time_finished: new Date().toISOString(),
+    operation: null,
+    status,
+    backup_path,
+    created_items,
+    overwritten_items,
+    error,
+  })
+}
+
+/** Mark a rollback (or a manual_only verdict) in the JSONL journal. */
+export async function markRolledBack(data, id, info, { manualOnly = false } = {}) {
+  await appendJsonl(data, { id, time_finished: new Date().toISOString(), status: 'rolled_back', rollback_info: info, manual_only: manualOnly })
+}
+
+/** Started without a finished entry — a transfer interrupted mid-flight. */
+export async function findInterrupted(data) {
+  if (!existsSync(jsonlPath(data))) return []
+  let lines
+  try {
+    lines = (await readFile(jsonlPath(data), 'utf8')).split(/\r?\n/).filter(Boolean)
+  } catch {
+    return []
+  }
+  const byId = new Map()
+  for (const line of lines) {
+    let entry
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!entry?.id) continue
+    const state = byId.get(entry.id) ?? { id: entry.id }
+    if (entry.time_started) {
+      state.time_started = entry.time_started
+      state.operation = entry.operation
+      state.source = entry.source
+      state.destination = entry.destination
+      state.rollback = entry.rollback ?? { kind: 'manual_only' }
+    }
+    if (entry.status && entry.status !== 'started') state.finished = entry.status
+    byId.set(entry.id, state)
+  }
+  return [...byId.values()].filter((state) => state.time_started && !state.finished)
+}
+
 /** Record one finished transfer. `undo` describes the safe rollback, when any. */
 export async function logTransfer(data, record) {
   try {
@@ -38,6 +138,21 @@ export async function logTransfer(data, record) {
     }
     config.transfers = [...(config.transfers ?? []), entry].slice(-KEEP)
     await saveConfig(data, config)
+    await appendJsonl(data, {
+      id: entry.id,
+      time_started: entry.at,
+      time_finished: new Date().toISOString(),
+      operation: OPERATION_BY_TYPE[entry.type] ?? entry.type,
+      status: record.status ?? 'completed',
+      source: record.details?.source ?? record.details?.from ?? null,
+      destination: record.details?.to ?? record.details?.remote ?? record.details?.out_dir ?? record.details?.bundle ?? record.summary,
+      backup_path: record.details?.backup ?? null,
+      created_items: record.details?.created_items ?? [],
+      overwritten_items: record.details?.overwritten_items ?? [],
+      summary: record.summary,
+      rollback: record.undo ?? { kind: 'manual_only' },
+      error: record.error ?? null,
+    })
     const logFile = join(dirname(configPath(data)), 'transfers.log')
     await mkdir(dirname(logFile), { recursive: true })
     await appendFile(logFile, `[${entry.at}] ${TYPE_LABELS[entry.type] ?? entry.type} — ${entry.summary}\n`)
@@ -91,9 +206,9 @@ async function removePhoneLibraryEntry(data, modelId) {
   }
 }
 
-/** Perform the safe rollback for one record. */
-async function performUndo(data, record) {
-  switch (record.undo.kind) {
+/** Perform the safe rollback for one record (kind-based plus item lists). */
+export async function performUndo(data, record) {
+  switch (record.undo?.kind) {
     case 'chats-location': {
       const { moveBack } = await import('./chat-location.mjs')
       await moveBack(data)
@@ -124,12 +239,60 @@ async function performUndo(data, record) {
       return true
     }
     default:
-      return false
+      break
   }
+  // Item-list rollbacks from the JSONL journal.
+  let touched = false
+  for (const item of record.created_items ?? []) {
+    if (typeof item !== 'string' || !existsSync(item)) continue
+    try {
+      await rm(item, { recursive: true, force: true })
+      console.log(`Удалено созданное: ${item}`)
+      touched = true
+    } catch (error) {
+      console.log(`[ОШИБКА] не удалось удалить ${item}: ${error.message}`)
+    }
+  }
+  for (const item of record.overwritten_items ?? []) {
+    if (!item?.path || !item?.backup || !existsSync(item.backup)) continue
+    try {
+      const { copyFile } = await import('node:fs/promises')
+      await mkdir(dirname(item.path), { recursive: true })
+      await copyFile(item.backup, item.path)
+      console.log(`Восстановлено из бэкапа: ${item.path}`)
+      touched = true
+    } catch (error) {
+      console.log(`[ОШИБКА] не удалось восстановить ${item.path}: ${error.message}`)
+    }
+  }
+  return touched
 }
 
 /** The journal menu. */
 export async function journalMenu(data) {
+  // Прерванные операции: started без completed — предложение восстановить/откатить.
+  try {
+    const interrupted = await findInterrupted(data)
+    for (const broken of interrupted) {
+      console.log('')
+      console.log(`⚠ В журнале незавершённая операция: ${broken.operation ?? '?'} (${broken.time_started.slice(0, 16).replace('T', ' ')})`)
+      console.log(`   ${broken.source ?? '?'} → ${broken.destination ?? '?'}`)
+      const fix = await choose('Восстановить/откатить прерванную операцию?', [
+        'Да, откатить',
+        'Пометить как manual_only',
+        'Оставить как есть',
+      ])
+      if (fix === 0) {
+        const done = await performUndo(data, { undo: broken.rollback, created_items: [], overwritten_items: [] })
+        await markRolledBack(data, broken.id, done ? 'rolled back after interruption' : 'rollback attempt failed', { manualOnly: !done })
+      } else if (fix === 1) {
+        await markRolledBack(data, broken.id, 'interrupted, left for manual recovery', { manualOnly: true })
+      }
+    }
+  } catch {
+    /* журнал не должен ломать меню */
+  }
+
   for (;;) {
     const config = await readConfig(data)
     const transfers = [...(config.transfers ?? [])].reverse()
@@ -146,15 +309,36 @@ export async function journalMenu(data) {
       console.log(`  ${i + 1}. ${record.at.slice(0, 16).replace('T', ' ')} — ${label} — ${record.summary} [${mark}]`)
     })
 
-    const pick = await choose('Выберите запись:', [
-      ...transfers.slice(0, 15).map((r) => ({
-        label: `${(TYPE_LABELS[r.type] ?? r.type).slice(0, 28)} — ${r.summary.slice(0, 48)}`,
-        hint: r.undone ? 'отменено' : r.undo ? 'можно откатить' : 'запись',
-      })),
-      { label: 'Назад' },
-    ])
-    if (pick < 0 || pick === Math.min(transfers.length, 15)) return
-    const record = transfers[pick]
+    const what = await choose('Журнал переносов:', ['Откатить последний перенос', 'Откатить по выбору', 'Назад'])
+    if (what === 0) {
+      const last = transfers.find((t) => t.undo && !t.undone)
+      if (!last) {
+        console.log('Нет незавершённых откатываемых переносов.')
+        await pause()
+        continue
+      }
+      await pickRecord(data, transfers, transfers.indexOf(last))
+      continue
+    }
+    if (what === 1) {
+      const pick = await choose('Выберите запись:', [
+        ...transfers.slice(0, 15).map((r) => ({
+          label: `${(TYPE_LABELS[r.type] ?? r.type).slice(0, 28)} — ${r.summary.slice(0, 48)}`,
+          hint: r.undone ? 'отменено' : r.undo ? 'можно откатить' : 'запись',
+        })),
+        { label: 'Назад' },
+      ])
+      if (pick < 0 || pick === Math.min(transfers.length, 15)) return
+      await pickRecord(data, transfers, pick)
+      continue
+    }
+    return
+  }
+}
+
+/** Show one record's details, roll it back when safe, mark it in the journal. */
+async function pickRecord(data, transfers, index) {
+  const record = transfers[index]
 
     if (record.undo && !record.undone) {
       console.log('Подробности:')
@@ -171,6 +355,7 @@ export async function journalMenu(data) {
             found.undone = true
             await saveConfig(data, fresh)
           }
+          await markRolledBack(data, record.id, 'rolled back via journal menu')
           console.log('Перенос откачан (запись помечена в журнале).')
         }
       }

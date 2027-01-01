@@ -13,7 +13,7 @@ import { probePort, run, walk, freeDiskBytes } from './util.mjs'
 import { choose, askText, pause } from './ui.mjs'
 import { configPath, readConfig, saveConfig } from './reminder.mjs'
 import { closeAtomicChat, waitForClosed } from './wizard.mjs'
-import { logTransfer } from './journal.mjs'
+import { logTransfer, beginTransfer, finishTransfer } from './journal.mjs'
 
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
@@ -100,6 +100,12 @@ async function moveTo(data, target, sourceLabel) {
     return
   }
   if (!(await ensureAppClosed())) return
+  const transaction = await beginTransfer(data, {
+    operation: 'chats_transfer',
+    source: dir,
+    destination: target,
+    rollback: { kind: 'chats-location' },
+  })
 
   const free = await freeDiskBytes(dirname(target))
   if (free !== null) console.log(`Свободно на месте назначения: ${(free / 1024 ** 3).toFixed(1)} ГБ.`)
@@ -114,6 +120,11 @@ async function moveTo(data, target, sourceLabel) {
   const copied = await copyTree(dir, target)
   const verified = await countFiles(target)
   if (verified < copied) {
+    await finishTransfer(data, transaction, {
+      status: 'failed',
+      backup_path: backup,
+      error: `на месте назначения ${verified} файл(ов) из ${copied}`,
+    })
     console.log(`[ОШИБКА] На месте назначения оказалось ${verified} файл(ов) из ${copied} — перенос отменён, оригинал не тронут.`)
     console.log('Подсказка: проверьте, что диск смонтирован и не переполнен.')
     return
@@ -156,6 +167,7 @@ async function moveTo(data, target, sourceLabel) {
   console.log('')
   console.log(`Готово: чаты живут в ${target}, а старый путь ${dir} — ссылка на них (Atomic Chat ничего не заметит).`)
   console.log(`Бэкап остался в ${backup}. Записей в конфиге: ${configPath(data)}`)
+  await finishTransfer(data, transaction, { backup_path: backup, overwritten_items: [{ path: dir, backup }] })
   await logTransfer(data, {
     type: 'chats-location',
     summary: `Чаты: ${dir} → ${target}`,

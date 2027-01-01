@@ -20,7 +20,7 @@ import { humanSize, isGguf, lanAddresses, probePort, readJsonSafe, run, runLive 
 import { listModels } from './models.mjs'
 import { regenerateModelYml } from './doctor.mjs'
 import { closeAtomicChat } from './wizard.mjs'
-import { logTransfer } from './journal.mjs'
+import { logTransfer, beginTransfer, finishTransfer } from './journal.mjs'
 
 const PHONE_DIR = '/sdcard/atomic-chat'
 
@@ -281,6 +281,12 @@ async function pushModelToPhone(data) {
   }
 
   const remoteDir = remotePath(model.id)
+  const transaction = await beginTransfer(data, {
+    operation: 'phone_export',
+    source: model.dir,
+    destination: remoteDir,
+    rollback: { kind: 'phone-push', remote: remoteDir, model_id: model.id },
+  })
   await shell(`mkdir -p "${remoteDir}"`)
   let pushed = 0
   for (let i = 0; i < files.length; i += 1) {
@@ -297,6 +303,7 @@ async function pushModelToPhone(data) {
   }
   console.log(`Записано на телефон: ${pushed}/${files.length} файл(ов) → ${remoteDir}`)
   if (pushed > 0) {
+    await finishTransfer(data, transaction, { created_items: [remoteDir] })
     // Числится на компьютере: файлы на телефоне, запись — в папке данных Atomic Chat.
     const lib = await readPhoneLibrary(data)
     lib.models[model.id] = {

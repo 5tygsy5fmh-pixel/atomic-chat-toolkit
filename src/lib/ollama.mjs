@@ -16,7 +16,7 @@ import { listModels, pickGguf } from './models.mjs'
 import { regenerateModelYml } from './doctor.mjs'
 import { exportBundle } from './migrate.mjs'
 import { isGguf, readJsonSafe, run, runLive, walk } from './util.mjs'
-import { logTransfer } from './journal.mjs'
+import { logTransfer, beginTransfer, finishTransfer } from './journal.mjs'
 
 /** The Ollama-safe name of a registry model id. */
 export function safeName(id) {
@@ -46,6 +46,13 @@ export async function registerModelsInOllama(data, { live = false, skipExisting 
     return { imported: 0, failed: 0, skipped: 0, ollamaMissing: true }
   }
   onEvent?.({ type: 'version', version })
+
+  const transaction = await beginTransfer(data, {
+    operation: 'ollama_import',
+    source: data.modelsDir,
+    destination: 'ollama',
+    rollback: { kind: 'ollama-import', names: [] },
+  })
 
   const models = await listModels(data)
   const workDir = await mkdtemp(join(tmpdir(), 'atct-'))
@@ -115,6 +122,7 @@ export async function registerModelsInOllama(data, { live = false, skipExisting 
     }
   }
 
+  await finishTransfer(data, transaction, { created_items: importedNames })
   return { imported, failed, skipped, names: [...names.entries()], ollamaMissing: false }
 }
 

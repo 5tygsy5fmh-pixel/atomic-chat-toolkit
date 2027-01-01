@@ -26,6 +26,7 @@ import { chainsMenu } from '../src/lib/chains.mjs'
 import { benchScheduleMenu } from '../src/lib/bench-schedule.mjs'
 import { recommendMenu } from '../src/lib/recommend.mjs'
 import { journalMenu } from '../src/lib/journal.mjs'
+import { performUndo, markRolledBack } from '../src/lib/journal.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -266,6 +267,42 @@ export async function actFit(opts) {
 /** The transfer journal with safe rollbacks. */
 export async function actJournal(opts) {
   await journalMenu(getData(opts))
+}
+
+/** Rollback from the command line: --last or an explicit record id. */
+export async function actRollback(opts) {
+  const data = getData(opts)
+  const config = await readConfig(data)
+  const transfers = config.transfers ?? []
+  let record = null
+  if (opts?.last) {
+    record = [...transfers].reverse().find((t) => t.undo && !t.undone) ?? null
+    if (!record) {
+      console.log('Нет незавершённых откатываемых переносов.')
+      return
+    }
+  } else if (opts?.positional?.[0]) {
+    record = transfers.find((t) => t.id === opts.positional[0]) ?? null
+    if (!record) {
+      console.log(`Запись с id ${opts.positional[0]} не найдена — список: atct journal.`)
+      return
+    }
+  } else {
+    console.log('Использование: atct rollback --last   |   atct rollback <id>')
+    return
+  }
+  console.log(`Откат: ${record.summary} (${record.at})`)
+  const done = await performUndo(data, record)
+  if (done) {
+    const fresh = await readConfig(data)
+    const found = (fresh.transfers ?? []).find((t) => t.id === record.id)
+    if (found) {
+      found.undone = true
+      await saveConfig(data, fresh)
+    }
+    await markRolledBack(data, record.id, 'rolled back via CLI')
+    console.log('Перенос откачан.')
+  }
 }
 
 /** Side-by-side answer comparison of two models. */
