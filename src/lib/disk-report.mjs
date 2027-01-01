@@ -84,9 +84,6 @@ async function printReport(data) {
     const dir = join(data.root, engine, 'backends')
     if (!existsSync(dir)) continue
     const entries = await walk(dir, { maxDepth: 6, skip: new Set() })
-    for (const entry of entries) {
-      if (!entry.dir || entry.depth !== 0) continue // one row per version folder
-    }
     const versions = entries.filter((e) => e.dir && e.depth === 0)
     for (const version of versions) {
       const size = await dirSize(version.path)
