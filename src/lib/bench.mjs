@@ -11,7 +11,7 @@ import { choose, askText, pause } from './ui.mjs'
 import { probePort } from './util.mjs'
 import { listModelsOn } from './bench-list.mjs'
 
-const DEFAULT_PROMPT = 'Напиши короткий абзац (5–7 предложений) о том, зачем нужен локальный ИИ на своём компьютере.'
+export const DEFAULT_PROMPT = 'Напиши короткий абзац (5–7 предложений) о том, зачем нужен локальный ИИ на своём компьютере.'
 
 /** Endpoints the benchmark can drive. */
 const ENDPOINTS = [
@@ -58,8 +58,8 @@ export async function chatOnce(base, model, messages, maxTokens = 512) {
   }
 }
 
-async function ensureOllamaServing() {
-  let probe = await probePort(11434)
+/** Make sure the Ollama server is up; start it detached when it is not. */
+export async function ensureOllamaServing() {  let probe = await probePort(11434)
   if (probe.open) return true
   try {
     const { spawn } = await import('node:child_process')
@@ -75,12 +75,11 @@ async function ensureOllamaServing() {
   return false
 }
 
-/**
- * One measured run: stream the completion, time the first content chunk (TTFT),
+/** One measured run: stream the completion, time the first content chunk (TTFT),
  * count content chunks as tokens and use the exact count when the server
  * reports usage in the final chunk.
  */
-async function benchOnce(base, model, prompt, maxTokens) {
+export async function benchOnce(base, model, prompt, maxTokens) {
   const started = performance.now()
   const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
@@ -175,7 +174,8 @@ function printComparison(runs) {
 
 const CSV_HEADER = 'date,endpoint,model,ttft_s,completion_tokens,tokens_per_s,duration_s,content_chars,prompt_tokens'
 
-async function saveCsv(file, label, results) {
+/** Append benchmark rows to the shared CSV, creating it with a header when new. */
+export async function saveCsv(file, label, results) {
   const lines = []
   for (const r of results) {
     if (!r.ok) {
@@ -202,7 +202,20 @@ async function saveCsv(file, label, results) {
 }
 
 /** The benchmark menu. */
-export async function benchMenu() {
+export async function benchMenu(data) {
+  if (data) {
+    try {
+      const config = await readConfig(data)
+      const record = config.bench_schedule
+      if (record?.model) {
+        const { slowdownVerdict } = await import('./bench-schedule.mjs')
+        const verdict = await slowdownVerdict(join(record.csv_dir, 'atct-benchmarks.csv'), record.model)
+        if (verdict) console.log(verdict.message)
+      }
+    } catch {
+      /* the slowdown hint must never break the menu */
+    }
+  }
   const endpoint = await pickEndpoint()
   if (!endpoint) return
   const base = endpoint.base

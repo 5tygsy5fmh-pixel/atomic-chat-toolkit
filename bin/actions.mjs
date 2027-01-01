@@ -23,10 +23,10 @@ import { diskReportMenu } from '../src/lib/disk-report.mjs'
 import { benchMenu } from '../src/lib/bench.mjs'
 import { compareMenu } from '../src/lib/compare.mjs'
 import { chainsMenu } from '../src/lib/chains.mjs'
+import { benchScheduleMenu } from '../src/lib/bench-schedule.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
-
 export function getData(opts) {
   return dataLayout(resolveDataFolder(opts?.dataFolder))
 }
@@ -231,8 +231,29 @@ export async function actDiskReport(opts) {
 }
 
 /** GPU speed benchmark on the user's own models. */
-export async function actBench() {
-  await benchMenu()
+export async function actBench(opts) {
+  await benchMenu(opts ? getData(opts) : null)
+}
+
+/** Scheduled daily benchmark: setup, status and the slowdown warning. */
+export async function actBenchSchedule(opts) {
+  await benchScheduleMenu(getData(opts))
+}
+
+/** Non-interactive scheduled benchmark run. */
+export async function actBenchNow(opts) {
+  const { benchScheduledRun } = await import('../src/lib/bench-schedule.mjs')
+  const model = opts?.positional?.[0]
+  if (!model) {
+    console.log('Использование: atct bench-now "<модель>" --endpoint <base-url> --out <csv-файл>')
+    process.exitCode = 1
+    return
+  }
+  process.exitCode = await benchScheduledRun({
+    model,
+    base: opts?.endpoint ?? 'http://localhost:11434/v1',
+    csvFile: opts?.out ?? join(process.cwd(), 'atct-benchmarks.csv'),
+  })
 }
 
 /** Side-by-side answer comparison of two models. */
