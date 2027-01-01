@@ -9,8 +9,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Syntax-check every module (so a broken zip can never ship)
-        run: find . -name "*.mjs" -not -path "./.git/*" -print0 | xargs -0 -n 1 node --check
+      - name: Import-check every module (real ESM load, excludes the CLI entry)
+        run: |
+          node --input-type=module -e "
+          import { readdirSync } from 'node:fs';
+          const files = [];
+          (function walk(dir) {
+            for (const e of readdirSync(dir, { withFileTypes: true })) {
+              const p = dir + '/' + e.name;
+              if (e.isDirectory()) { if (!p.startsWith('./.git')) walk(p); }
+              else if (p.endsWith('.mjs') && p !== './bin/atct.mjs') files.push(p);
+            }
+          })('.');
+          try {
+            for (const f of files) await import(new URL(f, 'file://' + process.cwd() + '/').href);
+            console.log('All ' + files.length + ' modules import cleanly.');
+          } catch (error) {
+            console.error(error);
+            process.exit(1);
+          }
+          "
       - name: Make the one-click download zip
         run: zip -qr atomic-chat-toolkit.zip . -x ".git/*"
       - name: Replace the previous zip in the latest release
