@@ -17,6 +17,7 @@ import { checkChats } from '../src/lib/chat-check.mjs'
 import { uncensorMenu } from '../src/lib/uncensor.mjs'
 import { openWebUIMenu } from '../src/lib/openwebui.mjs'
 import { gpuTransferMenu } from '../src/lib/gpu-transfer.mjs'
+import { chatLocationMenu } from '../src/lib/chat-location.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -207,4 +208,9 @@ export async function actUncensor() {
 /** One button: registry models onto the GPU through Ollama. */
 export async function actGpuTransfer(opts) {
   await gpuTransferMenu(getData(opts))
+}
+
+/** Choose where chat files live: this disk, another disk, or the connected phone. */
+export async function actChatPlace(opts) {
+  await chatLocationMenu(getData(opts))
 }

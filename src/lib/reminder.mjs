@@ -17,7 +17,7 @@ export function configPath(data) {
   return join(dirname(data.root), 'atomic-chat-toolkit.json')
 }
 
-async function readConfig(data) {
+export async function readConfig(data) {
   try {
     const parsed = JSON.parse(await readFile(configPath(data), 'utf8'))
     return parsed && typeof parsed === 'object' ? parsed : {}
@@ -26,7 +26,7 @@ async function readConfig(data) {
   }
 }
 
-async function saveConfig(data, config) {
+export async function saveConfig(data, config) {
   await mkdir(dirname(configPath(data)), { recursive: true })
   await writeFile(configPath(data), `${JSON.stringify(config, null, 2)}\n`)
 }
