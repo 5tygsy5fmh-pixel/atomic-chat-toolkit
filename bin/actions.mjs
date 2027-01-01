@@ -19,6 +19,7 @@ import { openWebUIMenu } from '../src/lib/openwebui.mjs'
 import { gpuTransferMenu } from '../src/lib/gpu-transfer.mjs'
 import { chatLocationMenu } from '../src/lib/chat-location.mjs'
 import { longMemoryMenu } from '../src/lib/long-memory.mjs'
+import { diskReportMenu } from '../src/lib/disk-report.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -219,4 +220,9 @@ export async function actChatPlace(opts) {
 /** Long memory: history archive + memory file + real context-growth recipes. */
 export async function actLongMemory(opts) {
   await longMemoryMenu(getData(opts))
+}
+
+/** Disk usage report and cleanup. */
+export async function actDiskReport(opts) {
+  await diskReportMenu(getData(opts))
 }
