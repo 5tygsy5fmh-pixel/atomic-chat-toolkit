@@ -20,6 +20,7 @@ import { gpuTransferMenu } from '../src/lib/gpu-transfer.mjs'
 import { chatLocationMenu } from '../src/lib/chat-location.mjs'
 import { longMemoryMenu } from '../src/lib/long-memory.mjs'
 import { diskReportMenu } from '../src/lib/disk-report.mjs'
+import { benchMenu } from '../src/lib/bench.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -225,4 +226,9 @@ export async function actLongMemory(opts) {
 /** Disk usage report and cleanup. */
 export async function actDiskReport(opts) {
   await diskReportMenu(getData(opts))
+}
+
+/** GPU speed benchmark on the user's own models. */
+export async function actBench() {
+  await benchMenu()
 }

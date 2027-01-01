@@ -36,6 +36,7 @@ import {
   actChatPlace,
   actLongMemory,
   actDiskReport,
+  actBench,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -83,6 +84,7 @@ async function runMenu() {
     { label: 'Место для чатов: диск или телефон', hint: 'перенос + ссылка на старом месте' },
     { label: 'Долгая память: история + саммари', hint: 'ИИ на видеокарте, память — бесплатно' },
     { label: 'Место и чистка: отчёт', hint: 'что занимает диск + безопасные действия' },
+    { label: 'Замер скорости видеокарты', hint: 'ток/с и первый токен, сравнение в CSV' },
     { label: 'Проверить обновления', hint: 'движки, Atomic Chat, сама утилита' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
     { label: 'Модели: таблица и фильтры', hint: 'поиск, «только битые», удаление' },
@@ -140,12 +142,15 @@ async function runMenu() {
         await actDiskReport(opts)
         break
       case 13:
-        await actUpdates(opts)
+        await actBench()
         break
       case 14:
-        await actPhone(opts)
+        await actUpdates(opts)
         break
       case 15:
+        await actPhone(opts)
+        break
+      case 16:
         await actModels(opts)
         break
       case 16:
@@ -157,10 +162,10 @@ async function runMenu() {
       case 18:
         await actReport(opts)
         break
-      case 18:
+      case 19:
         await actWhere(opts)
         break
-      case 19:
+      case 20:
         await actHelp()
         break
       default:
@@ -244,6 +249,9 @@ async function main() {
       return
     case 'disk':
       await actDiskReport(opts)
+      return
+    case 'bench':
+      await actBench()
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])
