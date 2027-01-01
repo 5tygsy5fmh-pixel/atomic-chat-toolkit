@@ -406,6 +406,7 @@ async function pullModelFromPhone() {
     }
     const created = await regenerateModelYml(targetData, pseudo)
     if (created) console.log(`model.yml создан: ${join(localDir, 'model.yml')}`)
+  }
   console.log('Перезапустите Atomic Chat — модель появится в реестре.')
 
   // Модель снова локальная — снимаем её с учёта в журнале телефона.
