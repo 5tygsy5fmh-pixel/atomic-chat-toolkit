@@ -178,7 +178,7 @@ async function moveTo(data, target, sourceLabel) {
 }
 
 /** Bring the chats back to the original path and remove the link. */
-async function moveBack(data) {
+export async function moveBack(data) {
   const record = await currentRecord(data)
   if (!record) {
     console.log('Перенос чатов не выполнялся — возвращать нечего.')

@@ -29,7 +29,7 @@ import { journalMenu, performUndo, markRolledBack } from '../src/lib/journal.mjs
 import { readConfig, saveConfig } from '../src/lib/reminder.mjs'
 import { toolkitVersionLabel } from '../src/lib/version.mjs'
 import { readServerState, printServersSummary, ensureAtomicServerUp } from '../src/lib/servers.mjs'
-import { askText } from '../src/lib/ui.mjs'
+import { choose, askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 export function getData(opts) {
