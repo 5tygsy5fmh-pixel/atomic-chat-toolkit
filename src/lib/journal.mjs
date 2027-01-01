@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { run, readJsonSafe } from './util.mjs'
 import { configPath, readConfig, saveConfig } from './reminder.mjs'
+import { fetchModels } from './servers.mjs'
 import { choose, pause } from './ui.mjs'
 
 const KEEP = 50
@@ -24,6 +25,8 @@ const TYPE_LABELS = {
   'bundle-export': 'Экспорт бандла',
   'bundle-import': 'Импорт бандла',
   'provider-add': 'Провайдер вписан в Atomic Chat',
+  'provider-remove': 'Мёртвый провайдер убран',
+  'backend-fix': 'Бэкенд-сборка установлена',
   'chats-location': 'Чаты перенесены',
 }
 
@@ -162,26 +165,36 @@ export async function logTransfer(data, record) {
   }
 }
 
-/** Remove one provider record from Atomic Chat's settings and credentials. */
-async function removeProvider(data, provider) {
+/** Remove one provider, backing up first; returns what was removed (for rollback). */
+export async function removeProviderRecord(data, provider) {
   const settingsRes = await readJsonSafe(data.coreSettingsFile)
+  let settingsEntry = null
   if (settingsRes.ok) {
     const settings = settingsRes.value
     if (settings?.cloud && Array.isArray(settings.cloud.providers)) {
-      const before = settings.cloud.providers.length
-      settings.cloud.providers = settings.cloud.providers.filter((p) => p?.provider !== provider)
-      if (settings.cloud.providers.length !== before) {
-        await writeAtomic(data.coreSettingsFile, settings)
-        console.log(`Провайдер «${provider}» убран из settings.json`)
+      const at = settings.cloud.providers.findIndex((p) => p?.provider === provider)
+      if (at >= 0) {
+        settingsEntry = settings.cloud.providers[at]
+        settings.cloud.providers.splice(at, 1)
       }
     }
+    if (settingsEntry) await writeAtomic(data.coreSettingsFile, settings)
   }
   const credentialsRes = await readJsonSafe(data.credentialsFile)
+  let credentialsRecord = null
   if (credentialsRes.ok && credentialsRes.value?.providers?.[provider]) {
+    credentialsRecord = { ...credentialsRes.value.providers[provider] }
     delete credentialsRes.value.providers[provider]
     await writeAtomic(data.credentialsFile, credentialsRes.value, { mode: 0o600 })
-    console.log(`Ключ провайдера «${provider}» убран из credentials.json`)
   }
+  return { provider, settingsEntry, credentialsRecord }
+}
+
+/** Remove one provider record from Atomic Chat's settings and credentials. */
+async function removeProvider(data, provider) {
+  const removed = await removeProviderRecord(data, provider)
+  if (removed.settingsEntry) console.log(`Провайдер «${provider}» убран из settings.json`)
+  if (removed.credentialsRecord) console.log(`Ключ провайдера «${provider}» убран из credentials.json`)
 }
 
 async function writeAtomic(path, doc, { mode } = {}) {
@@ -236,6 +249,34 @@ export async function performUndo(data, record) {
     }
     case 'provider-add': {
       await removeProvider(data, record.undo.provider)
+      console.log('Перезапустите Atomic Chat.')
+      return true
+    }
+    case 'provider-restore': {
+      for (const snap of record.undo.snapshots ?? []) {
+        const settingsRes = await readJsonSafe(data.coreSettingsFile)
+        if (settingsRes.ok && snap.settingsEntry) {
+          const settings = settingsRes.value
+          settings.cloud = settings.cloud && typeof settings.cloud === 'object' && !Array.isArray(settings.cloud) ? settings.cloud : {}
+          settings.cloud.providers = Array.isArray(settings.cloud.providers) ? settings.cloud.providers : []
+          if (!settings.cloud.providers.some((p) => p?.provider === snap.provider)) {
+            settings.cloud.providers.push(snap.settingsEntry)
+          }
+          await writeAtomic(data.coreSettingsFile, settings)
+        } else if (snap.settingsEntry) {
+          console.log(`[ВНИМАНИЕ] settings.json не читается — запись провайдера «${snap.provider}» не восстановлена.`)
+        }
+        if (snap.credentialsRecord) {
+          const credRes = await readJsonSafe(data.credentialsFile)
+          if (credRes.ok) {
+            const creds = credRes.value
+            creds.providers = creds.providers && typeof creds.providers === 'object' && !Array.isArray(creds.providers) ? creds.providers : {}
+            creds.providers[snap.provider] = snap.credentialsRecord
+            await writeAtomic(data.credentialsFile, creds, { mode: 0o600 })
+          }
+        }
+        console.log(`Восстановлен провайдер: ${snap.provider}`)
+      }
       console.log('Перезапустите Atomic Chat.')
       return true
     }
@@ -299,19 +340,32 @@ export async function journalMenu(data) {
     const transfers = [...(config.transfers ?? [])].reverse()
     console.log('')
     if (transfers.length === 0) {
-      console.log('Журнал пуст — переносов ещё не было. Каждая запись появится здесь автоматически.')
-      await pause()
-      return
+      console.log('Журнал переносов пуст — записи появятся после первых переносов.')
+    } else {
+      console.log('Журнал переносов (свежие сверху; «ОТМЕНЕНО» — уже откатаны):')
+      transfers.slice(0, 15).forEach((record, i) => {
+        const label = TYPE_LABELS[record.type] ?? record.type
+        const mark = record.undone ? 'ОТМЕНЕНО' : record.undo ? 'можно откатить' : 'только запись'
+        console.log(`  ${i + 1}. ${record.at.slice(0, 16).replace('T', ' ')} — ${label} — ${record.summary} [${mark}]`)
+      })
     }
-    console.log('Журнал переносов (свежие сверху; «ОТМЕНЕНО» — уже откатаны):')
-    transfers.slice(0, 15).forEach((record, i) => {
-      const label = TYPE_LABELS[record.type] ?? record.type
-      const mark = record.undone ? 'ОТМЕНЕНО' : record.undo ? 'можно откатить' : 'только запись'
-      console.log(`  ${i + 1}. ${record.at.slice(0, 16).replace('T', ' ')} — ${label} — ${record.summary} [${mark}]`)
-    })
 
-    const what = await choose('Журнал переносов:', ['Откатить последний перенос', 'Откатить по выбору', 'Назад'])
+    const what = await choose('Журнал переносов:', [
+      'Провайдеры (Клавиши): проверить живость',
+      'Откатить последний перенос',
+      'Откатить по выбору',
+      'Назад',
+    ])
     if (what === 0) {
+      await providersCheckFlow(data)
+      continue
+    }
+    if (transfers.length === 0) {
+      console.log('Переносов пока нет — откатывать нечего.')
+      await pause()
+      continue
+    }
+    if (what === 1) {
       const last = transfers.find((t) => t.undo && !t.undone)
       if (!last) {
         console.log('Нет незавершённых откатываемых переносов.')
@@ -321,7 +375,7 @@ export async function journalMenu(data) {
       await pickRecord(data, transfers, transfers.indexOf(last))
       continue
     }
-    if (what === 1) {
+    if (what === 2) {
       const pick = await choose('Выберите запись:', [
         ...transfers.slice(0, 15).map((r) => ({
           label: `${(TYPE_LABELS[r.type] ?? r.type).slice(0, 28)} — ${r.summary.slice(0, 48)}`,
@@ -367,5 +421,83 @@ async function pickRecord(data, transfers, index) {
     }
     if (!record.undo) console.log('У этой операции нет безопасного отката (например, это удаление).')
   }
+  await pause()
+}
+
+/** Провайдеры (Клавиши): пинг /v1/models у каждого вписанного провайдера, мёртвые можно убрать. */
+async function providersCheckFlow(data) {
+  const settingsRes = await readJsonSafe(data.coreSettingsFile)
+  if (!settingsRes.ok) {
+    console.log(`settings.json не читается${settingsRes.error ? `: ${settingsRes.error.message}` : ''} — сначала запустите проверку с починкой.`)
+    await pause()
+    return
+  }
+  const registered = settingsRes.value?.cloud?.providers ?? []
+  const list = registered.filter((p) => p?.provider && typeof p.base_url === 'string' && p.base_url !== '')
+  const builtin = registered.filter((p) => p?.provider && !p.base_url)
+  if (list.length === 0 && builtin.length === 0) {
+    console.log('Вписанных провайдеров нет — раздел «Клавиши» проверять нечего.')
+    await pause()
+    return
+  }
+
+  const credRes = await readJsonSafe(data.credentialsFile)
+  const credentials = credRes.ok ? credRes.value?.providers ?? {} : {}
+
+  console.log('Пингую /v1/models у каждого провайдера с endpoint…')
+  const dead = []
+  for (const p of list) {
+    const key = credentials[p.provider]?.api_key ?? null
+    const res = await fetchModels(p.base_url.replace(/\/+$/, ''), key)
+    if (res.ok) {
+      console.log(`[ЖИВОЙ]  ${p.provider}: ${p.base_url} — моделей: ${(res.models ?? []).length}`)
+    } else {
+      console.log(`[МЁРТВ]  ${p.provider}: ${p.base_url} — ${res.status ? `HTTP ${res.status}` : 'нет ответа'}`)
+      dead.push(p)
+    }
+  }
+  for (const p of builtin) console.log(`[—]      ${p.provider}: без endpoint (встроенный облачный) — пропущен`)
+  if (dead.length === 0) {
+    console.log('Все endpoint-провайдеры живы.')
+    await pause()
+    return
+  }
+
+  const action = await choose(`Мёртвых endpoint: ${dead.length}. Что сделать?`, [
+    'Убрать все мёртвые одним подтверждением',
+    'Выбирать по одному',
+    'Оставить как есть',
+  ])
+  let toRemove = []
+  if (action === 0) toRemove = dead
+  else if (action === 1) {
+    for (const p of dead) {
+      const yes = await choose(`Убрать «${p.provider}» (${p.base_url})?`, ['Да', 'Нет'])
+      if (yes === 0) toRemove.push(p)
+    }
+  } else {
+    await pause()
+    return
+  }
+  if (toRemove.length === 0) {
+    console.log('Ничего не убрано.')
+    await pause()
+    return
+  }
+
+  const snapshots = []
+  for (const p of toRemove) {
+    const snapshot = await removeProviderRecord(data, p.provider)
+    snapshots.push(snapshot)
+    console.log(`Убран: ${p.provider} (настройки${snapshot.credentialsRecord ? ' + ключ' : ''})`)
+  }
+  await logTransfer(data, {
+    type: 'provider-remove',
+    summary: `Убрано мёртвых провайдеров: ${snapshots.length} (${snapshots.map((s) => s.provider).join(', ')})`,
+    details: { providers: snapshots.map((s) => ({ provider: s.provider, base_url: s.settingsEntry?.base_url ?? null })) },
+    undo: { kind: 'provider-restore', snapshots },
+  })
+  console.log('В журнале создана запись с откатом — все убранные вернутся одним откатом.')
+  console.log('Перезапустите Atomic Chat.')
   await pause()
 }
