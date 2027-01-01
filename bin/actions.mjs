@@ -21,6 +21,8 @@ import { chatLocationMenu } from '../src/lib/chat-location.mjs'
 import { longMemoryMenu } from '../src/lib/long-memory.mjs'
 import { diskReportMenu } from '../src/lib/disk-report.mjs'
 import { benchMenu } from '../src/lib/bench.mjs'
+import { compareMenu } from '../src/lib/compare.mjs'
+import { chainsMenu } from '../src/lib/chains.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -231,4 +233,14 @@ export async function actDiskReport(opts) {
 /** GPU speed benchmark on the user's own models. */
 export async function actBench() {
   await benchMenu()
+}
+
+/** Side-by-side answer comparison of two models. */
+export async function actCompare() {
+  await compareMenu()
+}
+
+/** Model chains: compose and run multi-model pipelines. */
+export async function actChains(opts) {
+  await chainsMenu(getData(opts))
 }

@@ -37,6 +37,8 @@ import {
   actLongMemory,
   actDiskReport,
   actBench,
+  actCompare,
+  actChains,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -85,6 +87,8 @@ async function runMenu() {
     { label: 'Долгая память: история + саммари', hint: 'ИИ на видеокарте, память — бесплатно' },
     { label: 'Место и чистка: отчёт', hint: 'что занимает диск + безопасные действия' },
     { label: 'Замер скорости видеокарты', hint: 'ток/с и первый токен, сравнение в CSV' },
+    { label: 'Сравнить ответы моделей', hint: 'бок о бок, вердикт в CSV' },
+    { label: 'Связки моделей', hint: 'цепочки: одна делает одно, другая другое' },
     { label: 'Проверить обновления', hint: 'движки, Atomic Chat, сама утилита' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
     { label: 'Модели: таблица и фильтры', hint: 'поиск, «только битые», удаление' },
@@ -145,27 +149,33 @@ async function runMenu() {
         await actBench()
         break
       case 14:
-        await actUpdates(opts)
+        await actCompare()
         break
       case 15:
-        await actPhone(opts)
+        await actChains(opts)
         break
       case 16:
-        await actModels(opts)
-        break
-      case 16:
-        await actCheckChats(opts)
+        await actUpdates(opts)
         break
       case 17:
-        await actUncensor()
+        await actPhone(opts)
         break
       case 18:
-        await actReport(opts)
+        await actModels(opts)
         break
       case 19:
-        await actWhere(opts)
+        await actCheckChats(opts)
         break
       case 20:
+        await actUncensor()
+        break
+      case 21:
+        await actReport(opts)
+        break
+      case 22:
+        await actWhere(opts)
+        break
+      case 23:
         await actHelp()
         break
       default:
@@ -252,6 +262,12 @@ async function main() {
       return
     case 'bench':
       await actBench()
+      return
+    case 'compare':
+      await actCompare()
+      return
+    case 'chains':
+      await actChains(opts)
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])

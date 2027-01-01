@@ -9,6 +9,7 @@ import { appendFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { choose, askText, pause } from './ui.mjs'
 import { probePort } from './util.mjs'
+import { listModelsOn } from './bench-list.mjs'
 
 const DEFAULT_PROMPT = 'Напиши короткий абзац (5–7 предложений) о том, зачем нужен локальный ИИ на своём компьютере.'
 
@@ -18,6 +19,44 @@ const ENDPOINTS = [
   { label: 'Atomic Chat (localhost:1337)', base: 'http://localhost:1337/v1', name: 'Atomic Chat' },
   { label: 'Другой OpenAI-совместимый endpoint', base: null, name: 'custom' },
 ]
+
+/** The endpoint picker shared by the benchmark, the comparison and the chains. */
+export async function pickEndpoint() {
+  const kind = await choose('На каком endpoint:', ENDPOINTS.map((e) => ({ label: e.label })))
+  if (kind < 0) return null
+  const endpoint = ENDPOINTS[kind]
+  let base = endpoint.base
+  if (!base) {
+    base = (await askText('Базовый адрес OpenAI-совместимого API', 'http://localhost:8080/v1')).replace(/\/+$/, '')
+  }
+  if (endpoint.name === 'Ollama' && !(await ensureOllamaServing())) {
+    console.log('Ollama не отвечает на :11434 даже после запуска — выполните `ollama serve` и повторите.')
+    return null
+  }
+  return { base, name: endpoint.name }
+}
+
+/** One plain (non-streaming) chat call with timing and token counts. */
+export async function chatOnce(base, model, messages, maxTokens = 512) {
+  const started = performance.now()
+  const res = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, messages, temperature: 0.7, max_tokens: maxTokens }),
+  })
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`HTTP ${res.status} ${text.slice(0, 160)}`)
+  }
+  const body = await res.json()
+  const content = body?.choices?.[0]?.message?.content ?? ''
+  return {
+    content,
+    duration: (performance.now() - started) / 1000,
+    tokens: body?.usage?.completion_tokens ?? (content ? Math.max(1, Math.round(content.length / 4)) : 0),
+    promptTokens: body?.usage?.prompt_tokens ?? null,
+  }
+}
 
 async function ensureOllamaServing() {
   let probe = await probePort(11434)
@@ -34,15 +73,6 @@ async function ensureOllamaServing() {
     await new Promise((resolve) => setTimeout(resolve, 600))
   }
   return false
-}
-
-async function listModelsOn(base) {
-  const res = await fetch(`${base}/models`, { signal: AbortSignal.timeout(6000) })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const body = await res.json()
-  const ids = (body?.data ?? []).map((m) => m?.id).filter((id) => typeof id === 'string' && id !== '')
-  if (ids.length === 0) throw new Error('сервер ответил, но списка моделей нет')
-  return ids
 }
 
 /**
@@ -173,18 +203,9 @@ async function saveCsv(file, label, results) {
 
 /** The benchmark menu. */
 export async function benchMenu() {
-  const kind = await choose('Замер скорости — на каком endpoint меряем:', ENDPOINTS.map((e) => ({ label: e.label })))
-  if (kind < 0) return
-  const endpoint = ENDPOINTS[kind]
-  let base = endpoint.base
-  if (!base) {
-    base = (await askText('Базовый адрес OpenAI-совместимого API', 'http://localhost:8080/v1')).replace(/\/+$/, '')
-  }
-  if (endpoint.name === 'Ollama' && !(await ensureOllamaServing())) {
-    console.log('Ollama не отвечает на :11434 даже после запуска — выполните `ollama serve` и повторите.')
-    await pause()
-    return
-  }
+  const endpoint = await pickEndpoint()
+  if (!endpoint) return
+  const base = endpoint.base
 
   console.log(`Читаю список моделей: ${base}/models …`)
   let ids
@@ -226,8 +247,7 @@ export async function benchMenu() {
 
   console.log('')
   console.log('Замеряю. Первая модель обычно медленнее — это прогрев (загрузка весов в VRAM).')
-  const run = await benchAll(base, endpoint.name, targets, prompt, maxTokens)
-  printComparison(run.results)
+  const run = await benchAll(base, endpoint.name, targets, prompt, maxTokens)  printComparison(run.results)
 
   const file = join(process.cwd(), 'atct-benchmarks.csv')
   await saveCsv(file, endpoint.name, run.results)
