@@ -42,6 +42,7 @@ import {
   actBenchSchedule,
   actBenchNow,
   actFit,
+  actJournal,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -95,6 +96,7 @@ async function runMenu() {
     { label: 'Связки моделей', hint: 'цепочки: одна делает одно, другая другое' },
     { label: 'Замер по расписанию', hint: 'ежедневный замер + алерт о просадке' },
     { label: 'Что держать на видеокарте', hint: 'реестр по размерам и замерам' },
+    { label: 'Журнал переносов', hint: 'что, когда, куда + откат' },
     { label: 'Проверить обновления', hint: 'движки, Atomic Chat, сама утилита' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
     { label: 'Модели: таблица и фильтры', hint: 'поиск, «только битые», удаление' },
@@ -167,27 +169,30 @@ async function runMenu() {
         await actFit(opts)
         break
       case 18:
-        await actUpdates(opts)
+        await actJournal(opts)
         break
       case 19:
-        await actPhone(opts)
+        await actUpdates(opts)
         break
       case 20:
-        await actModels(opts)
+        await actPhone(opts)
         break
       case 21:
-        await actCheckChats(opts)
+        await actModels(opts)
         break
       case 22:
-        await actUncensor()
+        await actCheckChats(opts)
         break
       case 23:
-        await actReport(opts)
+        await actUncensor()
         break
       case 24:
-        await actWhere(opts)
+        await actReport(opts)
         break
       case 25:
+        await actWhere(opts)
+        break
+      case 26:
         await actHelp()
         break
       default:
@@ -290,6 +295,9 @@ async function main() {
     }
     case 'fit':
       await actFit(opts)
+      return
+    case 'journal':
+      await actJournal(opts)
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])

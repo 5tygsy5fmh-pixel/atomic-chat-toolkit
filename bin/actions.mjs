@@ -25,6 +25,7 @@ import { compareMenu } from '../src/lib/compare.mjs'
 import { chainsMenu } from '../src/lib/chains.mjs'
 import { benchScheduleMenu } from '../src/lib/bench-schedule.mjs'
 import { recommendMenu } from '../src/lib/recommend.mjs'
+import { journalMenu } from '../src/lib/journal.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -260,6 +261,11 @@ export async function actBenchNow(opts) {
 /** What to keep on the GPU: registry sorted into VRAM / offload / phone buckets. */
 export async function actFit(opts) {
   await recommendMenu(getData(opts))
+}
+
+/** The transfer journal with safe rollbacks. */
+export async function actJournal(opts) {
+  await journalMenu(getData(opts))
 }
 
 /** Side-by-side answer comparison of two models. */

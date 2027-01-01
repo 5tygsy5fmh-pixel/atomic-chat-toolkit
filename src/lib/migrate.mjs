@@ -8,6 +8,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { listModels } from './models.mjs'
 import { exportChats } from './chats.mjs'
 import { humanSize, readJsonSafe, ts } from './util.mjs'
+import { logTransfer } from './journal.mjs'
 
 export async function exportBundle(data, outDir, { copyModels = false } = {}) {
   await mkdir(outDir, { recursive: true })
@@ -62,6 +63,12 @@ export async function exportBundle(data, outDir, { copyModels = false } = {}) {
     includesModelWeights: copyModels,
   }
   await writeFile(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2))
+
+  await logTransfer(data, {
+    type: 'bundle-export',
+    summary: `Бандл: ${manifest.counts.chats} чат(ов), ${manifest.counts.models} модель(ей) → ${outDir}`,
+    details: { out_dir: outDir, includes_model_weights: copyModels },
+  })
 
   return manifest
 }
@@ -132,6 +139,12 @@ export async function importBundle(data, bundleDir, { yes = false } = {}) {
   } catch {
     /* no providers in the bundle */
   }
+
+  await logTransfer(data, {
+    type: 'bundle-import',
+    summary: `Импорт бандла ${bundleDir}: ${chats} чат(ов), ${copiedModels} модель(ей)`,
+    details: { bundle: bundleDir, chats, models: copiedModels },
+  })
 
   return notes
 }

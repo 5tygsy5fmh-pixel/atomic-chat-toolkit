@@ -16,6 +16,7 @@ import { listModels, pickGguf } from './models.mjs'
 import { regenerateModelYml } from './doctor.mjs'
 import { exportBundle } from './migrate.mjs'
 import { isGguf, readJsonSafe, run, runLive, walk } from './util.mjs'
+import { logTransfer } from './journal.mjs'
 
 /** The Ollama-safe name of a registry model id. */
 export function safeName(id) {
@@ -52,6 +53,7 @@ export async function registerModelsInOllama(data, { live = false, skipExisting 
   let imported = 0
   let failed = 0
   let skipped = 0
+  const importedNames = []
 
   const list = await run('ollama', ['list'])
   const existing = new Set(
@@ -97,6 +99,7 @@ export async function registerModelsInOllama(data, { live = false, skipExisting 
       if (created.code === 0) {
         imported += 1
         names.set(model.id, name)
+        importedNames.push(name)
         onEvent?.({ type: 'done', id: model.id, name })
       } else {
         failed += 1
@@ -163,7 +166,7 @@ export async function migrateToOllama(data, { outDir, skipExisting = true, force
   return { imported: result.imported, failed: result.failed, names: result.names }
 }
 
-/** What the cloud providers' keys mean elsewhere: a short JSON summary. */
+/** Where the cloud providers' keys mean elsewhere: a short JSON summary. */
 export async function describeProviders(data) {
   const res = await readJsonSafe(data.credentialsFile)
   if (!res.ok) return null
@@ -257,5 +260,12 @@ export async function importFromOllama(data, { force = false, onEvent } = {}) {
   }
 
   say(`Итог: импортировано — ${imported}, пропущено — ${skipped}, ошибок — ${failed}. Перезапустите Atomic Chat, чтобы увидеть модели.`)
+  if (imported > 0) {
+    await logTransfer(data, {
+      type: 'ollama-import',
+      summary: `${imported} модель(ей) из Ollama в реестр Atomic Chat`,
+      details: { source: base, target: data.modelsDir, imported },
+    })
+  }
   return { imported, skipped, failed }
 }

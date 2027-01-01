@@ -13,6 +13,7 @@ import { probePort, run, walk, freeDiskBytes } from './util.mjs'
 import { choose, askText, pause } from './ui.mjs'
 import { configPath, readConfig, saveConfig } from './reminder.mjs'
 import { closeAtomicChat, waitForClosed } from './wizard.mjs'
+import { logTransfer } from './journal.mjs'
 
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
@@ -155,6 +156,12 @@ async function moveTo(data, target, sourceLabel) {
   console.log('')
   console.log(`Готово: чаты живут в ${target}, а старый путь ${dir} — ссылка на них (Atomic Chat ничего не заметит).`)
   console.log(`Бэкап остался в ${backup}. Записей в конфиге: ${configPath(data)}`)
+  await logTransfer(data, {
+    type: 'chats-location',
+    summary: `Чаты: ${dir} → ${target}`,
+    details: { from: dir, to: target, backup, files: copied },
+    undo: { kind: 'chats-location' },
+  })
 }
 
 /** Bring the chats back to the original path and remove the link. */

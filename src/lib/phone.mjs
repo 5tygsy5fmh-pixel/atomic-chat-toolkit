@@ -20,6 +20,7 @@ import { humanSize, isGguf, lanAddresses, probePort, readJsonSafe, run, runLive 
 import { listModels } from './models.mjs'
 import { regenerateModelYml } from './doctor.mjs'
 import { closeAtomicChat } from './wizard.mjs'
+import { logTransfer } from './journal.mjs'
 
 const PHONE_DIR = '/sdcard/atomic-chat'
 
@@ -305,6 +306,12 @@ async function pushModelToPhone(data) {
     }
     await savePhoneLibrary(data, lib)
     console.log(`Запись в журнале телефона обновлена: ${model.id} — ${humanSize(totalBytes)}.`)
+    await logTransfer(data, {
+      type: 'phone-push',
+      summary: `${model.id} → телефон (${humanSize(totalBytes)})`,
+      details: { remote: remotePath(model.id), files: pushed, bytes: totalBytes },
+      undo: { kind: 'phone-push', remote: remotePath(model.id), model_id: model.id },
+    })
   }
 }
 
@@ -401,6 +408,11 @@ async function pullModelFromPhone() {
     await savePhoneLibrary(targetData, lib)
     console.log('Из журнала телефона запись убрана — модель снова полностью на компьютере.')
   }
+  await logTransfer(targetData, {
+    type: 'phone-pull',
+    summary: `${id} с телефона → ${localDir} (${pulled} файл(ов))`,
+    details: { from: remotePath(id), to: localDir, files: pulled },
+  })
 }
 
 /** The models submenu of the phone section. */
@@ -635,6 +647,12 @@ export async function bindNodeFlow(data) {
 
   console.log('')
   console.log(`Провайдер «${provider}» вписан в Atomic Chat (${data.coreSettingsFile}).`)
+  await logTransfer(data, {
+    type: 'provider-add',
+    summary: `Провайдер «${provider}» → ${baseUrl}`,
+    details: { provider, base_url: baseUrl, models: chosen, settings: data.coreSettingsFile },
+    undo: { kind: 'provider-add', provider },
+  })
   console.log('Перезапустите Atomic Chat — он появится в списке провайдеров, чаты смогут ходить на узел.')
   console.log('')
   console.log('Готовые значения для приложений на телефоне (Serval, Happier, FreeMilk и любых OpenAI-совместимых):')
