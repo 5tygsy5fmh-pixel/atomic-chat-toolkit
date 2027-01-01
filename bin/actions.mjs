@@ -18,6 +18,7 @@ import { uncensorMenu } from '../src/lib/uncensor.mjs'
 import { openWebUIMenu } from '../src/lib/openwebui.mjs'
 import { gpuTransferMenu } from '../src/lib/gpu-transfer.mjs'
 import { chatLocationMenu } from '../src/lib/chat-location.mjs'
+import { longMemoryMenu } from '../src/lib/long-memory.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -213,4 +214,9 @@ export async function actGpuTransfer(opts) {
 /** Choose where chat files live: this disk, another disk, or the connected phone. */
 export async function actChatPlace(opts) {
   await chatLocationMenu(getData(opts))
+}
+
+/** Long memory: history archive + memory file + real context-growth recipes. */
+export async function actLongMemory(opts) {
+  await longMemoryMenu(getData(opts))
 }

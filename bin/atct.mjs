@@ -34,6 +34,7 @@ import {
   actOpenWebUI,
   actGpuTransfer,
   actChatPlace,
+  actLongMemory,
 } from './actions.mjs'
 
 const [, , command, ...rest] = process.argv
@@ -79,6 +80,7 @@ async function runMenu() {
     { label: 'Импорт бандла', hint: 'восстановить перенос' },
     { label: 'Автобэкап чатов', hint: 'раз в день, хранить 7 копий' },
     { label: 'Место для чатов: диск или телефон', hint: 'перенос + ссылка на старом месте' },
+    { label: 'Долгая память: история + саммари', hint: 'ИИ на видеокарте, память — бесплатно' },
     { label: 'Проверить обновления', hint: 'движки, Atomic Chat, сама утилита' },
     { label: 'Телефон: память и второй ИИ', hint: 'Redmi по USB или Wi-Fi' },
     { label: 'Модели: таблица и фильтры', hint: 'поиск, «только битые», удаление' },
@@ -130,27 +132,30 @@ async function runMenu() {
         await actChatPlace(opts)
         break
       case 11:
-        await actUpdates(opts)
+        await actLongMemory(opts)
         break
       case 12:
-        await actPhone(opts)
+        await actUpdates(opts)
         break
       case 13:
-        await actModels(opts)
+        await actPhone(opts)
         break
       case 14:
-        await actCheckChats(opts)
+        await actModels(opts)
         break
       case 15:
-        await actUncensor()
+        await actCheckChats(opts)
         break
       case 16:
-        await actReport(opts)
+        await actUncensor()
         break
       case 17:
-        await actWhere(opts)
+        await actReport(opts)
         break
       case 18:
+        await actWhere(opts)
+        break
+      case 19:
         await actHelp()
         break
       default:
@@ -228,6 +233,9 @@ async function main() {
       return
     case 'chat-place':
       await actChatPlace(opts)
+      return
+    case 'memory':
+      await actLongMemory(opts)
       return
     case 'remind': {
       await setRemind(dataLayout(resolveDataFolder(opts?.dataFolder)), opts.positional[0])
