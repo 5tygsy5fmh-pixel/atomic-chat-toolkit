@@ -11,6 +11,7 @@ import { resolveDataFolder, dataLayout } from '../src/lib/paths.mjs'
 import { runDoctor } from '../src/lib/doctor.mjs'
 import { runWizard } from '../src/lib/wizard.mjs'
 import { ensureRemindSetup, maybeSilentCheck, setRemind } from '../src/lib/reminder.mjs'
+import { toolkitVersionLabel } from '../src/lib/version.mjs'
 import {
   actHelp,
   actWhere,
@@ -111,7 +112,7 @@ async function runMenu() {
   ]
   for (;;) {
     clearScreen()
-    const pick = await choose('Atomic Chat Toolkit — выберите действие:', items)
+    const pick = await choose(`Atomic Chat Toolkit v${toolkitVersionLabel()} — выберите действие:`, items)
     if (pick < 0 || pick === items.length - 1) break
     clearScreen()
     switch (pick) {

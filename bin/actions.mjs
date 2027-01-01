@@ -27,6 +27,7 @@ import { benchScheduleMenu } from '../src/lib/bench-schedule.mjs'
 import { recommendMenu } from '../src/lib/recommend.mjs'
 import { journalMenu, performUndo, markRolledBack } from '../src/lib/journal.mjs'
 import { readConfig, saveConfig } from '../src/lib/reminder.mjs'
+import { toolkitVersionLabel } from '../src/lib/version.mjs'
 import { askText } from '../src/lib/ui.mjs'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -35,6 +36,8 @@ export function getData(opts) {
 }
 
 export async function actHelp() {
+  console.log(`Atomic Chat Toolkit v${toolkitVersionLabel()}`)
+  console.log('')
   console.log(await readFile(new URL('./help.txt', import.meta.url), 'utf8'))
 }
 
